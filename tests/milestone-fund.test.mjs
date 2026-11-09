@@ -517,4 +517,19 @@ for (const profile of profiles) {
     assert.equal(event(refund, "RefundClaimed").amount, 1n);
     assert.equal((await h.read("getProject", [id])).status, 4n);
   });
+
+  test(`${profile.name}: a single 100% milestone completes in one release`, async () => {
+    const h = await localChain(artifacts);
+    const id = await h.create({ goals: ["Only deliverable"], pcts: [100] });
+    assert.equal(await h.read("getMilestoneCount", [id]), 1n);
+    assert.equal((await h.read("getMilestone", [id, 0])).pct, 100n);
+    await h.send("B", "contribute", [id], { value: 100n });
+    const amounts = await runAllStages(h, id, 100n, [100]);
+    assert.deepEqual(amounts, [100n]);
+    const project = await h.read("getProject", [id]);
+    assert.equal(project.status, 3n);
+    assert.equal(project.currentMilestone, 1n);
+    assert.equal(project.escrowBalance, 0n);
+    assert.equal(await h.balance(), 0n);
+  });
 }
