@@ -130,9 +130,17 @@ export async function localChain(
     address: (actor) => accounts[actor].address.toString(),
     now: () => timestamp,
     at(time) { assert.ok(time >= timestamp, "Test time cannot move backwards"); timestamp = time; },
-    async create({ creator = "A", target = 100n, deadline = timestamp + 100n } = {}) {
+    async create({
+      creator = "A",
+      target = 100n,
+      deadline = timestamp + 100n,
+      goals = ["Prototype", "Final demo"],
+      pcts = [40, 60],
+    } = {}) {
       const id = await read("projectCount");
-      const result = await send(creator, "createProject", ["Local test", "Continuous state test", target, deadline, "Prototype", "Final demo"]);
+      const result = await send(creator, "createProject", [
+        "Local test", "Continuous state test", target, deadline, goals, pcts,
+      ]);
       assert.equal(result.events.find((e) => e.name === "ProjectCreated").args.projectId, id);
       return id;
     },

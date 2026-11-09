@@ -16,7 +16,13 @@ contract PaymentReceiver {
     }
 
     function create(uint256 target, uint256 deadline) external {
-        fund.createProject("Receiver project", "Transfer rollback test", target, deadline, "First", "Second");
+        string[] memory goals = new string[](2);
+        goals[0] = "First";
+        goals[1] = "Second";
+        uint16[] memory pcts = new uint16[](2);
+        pcts[0] = 40;
+        pcts[1] = 60;
+        fund.createProject("Receiver project", "Transfer rollback test", target, deadline, goals, pcts);
     }
     function contribute(uint256 projectId) external payable { fund.contribute{value: msg.value}(projectId); }
     function evidence(uint256 projectId) external { fund.submitEvidence(projectId, 0, "Delivered", EVIDENCE_CID); }

@@ -22,6 +22,34 @@ async function assertWindow(h, id, deadline, open) {
   assert.deepEqual(window.toArray(), [deadline, open]);
 }
 
+// Fund a project with one backer who holds the whole balance, then run every stage:
+// submit evidence, approve (single backer passes immediately) and withdraw. Returns
+// the expected per-stage amounts using the same floor/last-remainder rules as the contract.
+function expectedStageAmounts(total, pcts) {
+  const amounts = [];
+  let paid = 0n;
+  for (let i = 0; i < pcts.length; i++) {
+    const amount = i === pcts.length - 1
+      ? total - paid
+      : (total * BigInt(pcts[i])) / 100n;
+    amounts.push(amount);
+    paid += amount;
+  }
+  return amounts;
+}
+async function runAllStages(h, id, total, pcts) {
+  const expected = expectedStageAmounts(total, pcts);
+  for (let i = 0; i < pcts.length; i++) {
+    await h.send("A", "submitEvidence", evidence(id, i));
+    const approval = await h.send("B", "approveMilestone", [id, i]);
+    assert.equal(event(approval, "MilestoneApproved").milestone, BigInt(i));
+    const withdrawal = await h.send("A", "withdrawMilestone", [id, i]);
+    assert.equal(event(withdrawal, "FundsWithdrawn").amount, expected[i]);
+    assert.equal((await h.read("getMilestone", [id, i])).withdrawnAmount, expected[i]);
+  }
+  return expected;
+}
+
 for (const profile of profiles) {
   const artifacts = compileFixtures(profile);
 

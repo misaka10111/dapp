@@ -350,6 +350,32 @@
   },
   {
     "inputs": [],
+    "name": "MAX_MILESTONES",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MIN_MILESTONES",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "SUBMISSION_TIMEOUT",
     "outputs": [
       {
@@ -502,14 +528,14 @@
         "type": "uint256"
       },
       {
-        "internalType": "string",
-        "name": "firstGoal",
-        "type": "string"
+        "internalType": "string[]",
+        "name": "goals",
+        "type": "string[]"
       },
       {
-        "internalType": "string",
-        "name": "secondGoal",
-        "type": "string"
+        "internalType": "uint16[]",
+        "name": "pcts",
+        "type": "uint16[]"
       }
     ],
     "name": "createProject",
@@ -608,6 +634,16 @@
             "type": "uint256"
           },
           {
+            "internalType": "uint256",
+            "name": "openedAt",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint16",
+            "name": "pct",
+            "type": "uint16"
+          },
+          {
             "internalType": "bool",
             "name": "submitted",
             "type": "bool"
@@ -626,6 +662,25 @@
         "internalType": "struct MilestoneFund.Milestone",
         "name": "",
         "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "projectId",
+        "type": "uint256"
+      }
+    ],
+    "name": "getMilestoneCount",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
