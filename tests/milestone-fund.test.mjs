@@ -532,4 +532,22 @@ for (const profile of profiles) {
     assert.equal(project.escrowBalance, 0n);
     assert.equal(await h.balance(), 0n);
   });
+
+  test(`${profile.name}: four custom milestones release 10/30/30/30 in order`, async () => {
+    const h = await localChain(artifacts);
+    const pcts = [10, 30, 30, 30];
+    const goals = pcts.map((_, i) => `Stage ${i + 1}`);
+    const id = await h.create({ goals, pcts });
+    assert.equal(await h.read("getMilestoneCount", [id]), 4n);
+    await h.send("B", "contribute", [id], { value: 100n });
+    const amounts = await runAllStages(h, id, 100n, pcts);
+    assert.deepEqual(amounts, [10n, 30n, 30n, 30n]);
+    const project = await h.read("getProject", [id]);
+    assert.equal(project.status, 3n);
+    assert.equal(project.currentMilestone, 4n);
+    assert.equal(project.escrowBalance, 0n);
+    assert.equal(await h.balance(), 0n);
+    // After completion every further release is rejected by the status check.
+    await h.send("A", "withdrawMilestone", [id, 0], { revert: "Project not successful" });
+  });
 }
