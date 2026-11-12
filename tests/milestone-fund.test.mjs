@@ -550,4 +550,16 @@ for (const profile of profiles) {
     // After completion every further release is rejected by the status check.
     await h.send("A", "withdrawMilestone", [id, 0], { revert: "Project not successful" });
   });
+
+  test(`${profile.name}: rounding dust is absorbed by the last milestone`, async () => {
+    const h = await localChain(artifacts);
+    const pcts = [10, 30, 30, 30];
+    const id = await h.create({ target: 7n, goals: pcts.map((_, i) => `Stage ${i + 1}`), pcts });
+    await h.send("B", "contribute", [id], { value: 7n });
+    // floor(7*10/100)=0, floor(7*30/100)=2, floor(7*30/100)=2, last keeps 7-0-2-2=3.
+    const amounts = await runAllStages(h, id, 7n, pcts);
+    assert.deepEqual(amounts, [0n, 2n, 2n, 3n]);
+    assert.equal(amounts.reduce((sum, n) => sum + n, 0n), 7n);
+    assert.equal((await h.read("getProject", [id])).escrowBalance, 0n);
+  });
 }
