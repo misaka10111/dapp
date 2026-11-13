@@ -562,4 +562,22 @@ for (const profile of profiles) {
     assert.equal(amounts.reduce((sum, n) => sum + n, 0n), 7n);
     assert.equal((await h.read("getProject", [id])).escrowBalance, 0n);
   });
+
+  test(`${profile.name}: invalid milestone configurations revert without changing state`, async () => {
+    const h = await localChain(artifacts);
+    const base = ["Local test", "Continuous state test", 100n, h.now() + 100n];
+    const cases = [
+      { args: [...base, ["One"], [40, 60]], reason: "Milestone data mismatch" },
+      { args: [...base, [], []], reason: "Invalid milestone count" },
+      { args: [...base, Array(11).fill("Goal"), Array(11).fill(9)], reason: "Invalid milestone count" },
+      { args: [...base, ["One", "Two"], [0, 100]], reason: "Invalid percentage" },
+      { args: [...base, ["One", "Two"], [40, 101]], reason: "Invalid percentage" },
+      { args: [...base, ["One", "Two"], [40, 50]], reason: "Percentages must sum to 100" },
+    ];
+    for (const { args, reason } of cases) {
+      await h.send("A", "createProject", args, { revert: reason });
+    }
+    // No project was created by any rejected call.
+    assert.equal(await h.read("projectCount"), 0n);
+  });
 }
