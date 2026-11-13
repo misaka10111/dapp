@@ -4,7 +4,7 @@ import {
   deadlineView,
   expiryRefundState,
   remainingText,
-  budget,
+  stageBudget,
   errorMessage,
   eth,
   matchesFilter,
@@ -117,30 +117,24 @@ describe("percent", () => {
   });
 });
 
-describe("budget", () => {
-  test("splits 40/60 for a clean total", () => {
-    assert.equal(budget(100n, 0), 40n);
-    assert.equal(budget(100n, 1), 60n);
+describe("stageBudget", () => {
+  test("takes the rounded percentage of a total", () => {
+    assert.equal(stageBudget(100n, 40), 40n);
+    assert.equal(stageBudget(100n, 60), 60n);
+    assert.equal(stageBudget(100n, 10), 10n);
+    assert.equal(stageBudget(100n, 100), 100n);
   });
 
-  test("keeps the remainder in stage two when 40% does not divide evenly", () => {
-    assert.equal(budget(7n, 0), 2n);
-    assert.equal(budget(7n, 1), 5n);
+  test("rounds down when the percentage does not divide evenly", () => {
+    assert.equal(stageBudget(7n, 10), 0n);
+    assert.equal(stageBudget(7n, 30), 2n);
   });
 
-  test("never loses or invents a wei", () => {
+  test("a zero percentage rounds to zero and never invents a wei", () => {
     for (const total of [1n, 2n, 3n, 7n, 99n, 100n, 12345n, 10n ** 18n + 1n]) {
-      assert.equal(
-        budget(total, 0) + budget(total, 1),
-        total,
-        `budget split must add up for ${total}`,
-      );
+      assert.equal(stageBudget(total, 0), 0n);
+      assert.equal(stageBudget(total, 100), total);
     }
-  });
-
-  test("handles the smallest possible escrow", () => {
-    assert.equal(budget(1n, 0), 0n);
-    assert.equal(budget(1n, 1), 1n);
   });
 });
 

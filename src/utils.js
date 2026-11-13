@@ -6,8 +6,9 @@ export const eth = (value) => formatEther(value ?? 0n);
 // Only visual percentages use Number, after bigint arithmetic. ETH always stays bigint/string.
 export const percent = (part, total) =>
   total > 0n ? Number((part * 10000n) / total) / 100 : 0;
-export const budget = (total, index) =>
-  index === 0 ? (total * 2n) / 5n : total - (total * 2n) / 5n;
+// Rounded share of a milestone with the given integer percentage. The last milestone
+// is paid from the remaining escrow on-chain, so the floor never strands any wei.
+export const stageBudget = (total, pct) => (total * BigInt(pct)) / 100n;
 
 export function deadlineView(deadline, open, now) {
   const secondsLeft = Math.max(0, Number(deadline) - now);
