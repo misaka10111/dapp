@@ -2,7 +2,7 @@
 
 **Pay for proof, one milestone at a time.**
 
-MilestoneFund is a decentralised crowdfunding application for small projects with two defined deliverables. Backers fund an on-chain escrow before any work is reviewed; the creator packs the deliverables into a content-addressed IPFS archive, and funds are released only after a weighted backer vote against the on-chain content digest. If the funding target is missed or a submission or approval window closes, the contract automatically opens refunds — no owner key, no admin, and no platform fees.
+MilestoneFund is a decentralised crowdfunding application for small projects with creator-defined milestones. Backers fund an on-chain escrow before any work is reviewed; the creator packs each deliverable into a content-addressed IPFS archive, and funds are released only after a weighted backer vote against the on-chain content digest. If the funding target is missed or a submission or approval window closes, the contract automatically opens refunds — no owner key, no admin, and no platform fees.
 
 - **Live application:** <https://misaka10111.github.io/dapp/>
 - **Sepolia contract (v1.0 course release):** [`0x5A5A…964F`](https://sepolia.etherscan.io/address/0x5A5AeaE5553Feb5c5b27FEe5ec8b24E3ED2B964F) (chain ID 11155111, URL-based evidence)
@@ -33,7 +33,7 @@ The v1.0 release is preserved at the Git tag `v1.0`. The current mainline replac
 2. **Content-addressed evidence.** For each milestone the creator's files are packed in the browser into a deterministic UnixFS archive and pinned through a lightweight relay. The contract stores only the 32-byte SHA-256 digest, so evidence cannot be silently altered after submission.
 3. **Strict majority rule.** A milestone passes only when approving weight is strictly above 50% of the total raised. Two equal backers each hold exactly 50%, so both votes are required.
 4. **Contribution cap.** A contribution accepts at most the amount still needed to reach the target. Any excess is returned in the same transaction, and funding closes automatically once the target is met.
-5. **Staged 40% / 60% allocation.** The first milestone releases 40% of the funds, rounded down to a whole wei; the second releases the remaining escrow, including the rounding remainder, so no wei is lost.
+5. **Custom milestone allocation.** The creator chooses 1–10 milestones and an integer release percentage for each, which must total 100%. Every stage except the last releases `floor(totalRaised × pct / 100)` wei; the last stage pays out the remaining escrow, including the rounding remainder, so no wei is lost.
 6. **Automatic refunds.** A missed funding target lets backers reclaim their full recorded contributions; a missed submission or approval window opens proportional refunds of the remaining escrow.
 7. **Time-bound windows.** Windows are measured by the block timestamp. A transaction must be included in a block before its deadline; the v1.0 deployment uses 600-second windows set through the constructor.
 
@@ -41,15 +41,15 @@ The v1.0 release is preserved at the Git tag `v1.0`. The current mainline replac
 
 ```mermaid
 flowchart LR
-    F[Funding<br/>accept up to target<br/>return excess] -->|target reached| S[Milestone 1<br/>pack & pin evidence<br/>approve above 50%<br/>release 40%]
-    S --> M[Milestone 2<br/>pack & pin evidence<br/>approve above 50%<br/>release remainder]
-    M --> C[Completed<br/>both stages released<br/>escrow at zero]
+    F[Funding<br/>accept up to target<br/>return excess] -->|target reached| S[Milestone 1<br/>pack & pin evidence<br/>approve above 50%<br/>release its pct]
+    S --> M[Milestones 2..N<br/>each approved then released<br/>at its chosen percentage]
+    M --> C[Completed<br/>all stages released<br/>escrow at zero]
     F -->|target missed at deadline| X[Failed<br/>finalise, then claim<br/>full contribution]
     S -->|submission or approval window closes| E[Expired<br/>claim a share of<br/>the fixed escrow pool]
     M -->|submission or approval window closes| E
 ```
 
-The target, deadline and two milestone goals are fixed after creation. The creator's address cannot contribute to its own project, and every repeat operation (duplicate contribution, vote, submission or withdrawal) reverts.
+The target, deadline and milestone goals are fixed after creation. The creator's address cannot contribute to its own project, and every repeat operation (duplicate contribution, vote, submission or withdrawal) reverts.
 
 ## IPFS evidence
 
@@ -68,10 +68,10 @@ The contract is `contracts/MilestoneFund.sol` (Solidity ^0.8.24). Any number of 
 
 - `totalRaised` records historical funding and supplies the denominator for approval and refund calculations.
 - `escrowBalance` tracks the funds still held for the project; `claimablePayouts` tracks allocations released for later collection.
-- Each milestone carries a `bytes32 evidenceCid` alongside its goal, vote and release state.
+- Each milestone carries a `uint16 pct` release percentage and a `bytes32 evidenceCid` alongside its goal, vote and release state; milestones are stored in a per-project dynamic array.
 - Per-backer mappings record contributions, votes and claimed refunds by wallet address.
 
-**Voting and allocation.** Voting weight equals the ETH accepted from each backer, and a milestone passes iff approving weight is strictly greater than 50% of `totalRaised`. The first payout is `floor(2 × totalRaised / 5)` — exactly 40% rounded down to a whole wei. The second payout is the remaining escrow balance, which carries the rounding remainder so the escrow ends at zero.
+**Voting and allocation.** Voting weight equals the ETH accepted from each backer, and a milestone passes iff approving weight is strictly greater than 50% of `totalRaised`. Each non-final payout is `floor(totalRaised × pct / 100)` for that milestone's configured percentage, rounded down to a whole wei. The final milestone pays the remaining escrow balance, which carries the rounding remainder so the escrow ends at zero.
 
 **Release paths.** `releaseMilestone` can be called by any account and credits the creator's claimable balance; the creator later collects it with `claimPayout`, which supports an arbitrary recipient address. The direct path releases an approved stage and receives its allocation in a single transaction. If a recipient cannot receive ETH, the transaction reverts and the creator can nominate another address.
 
@@ -166,7 +166,7 @@ Worker secrets are configured separately with Wrangler and never reach the brows
 npm test
 ```
 
-The suite contains **149 tests, all passing** across 21 suites. Contract tests deploy the contract inside an in-process EthereumJS VM and drive continuous state with signed transactions — no MetaMask, RPC or test ETH required — under two compilation profiles that reproduce both the repository build and the live deployment. Dedicated IPFS tests cover deterministic packaging, known CID vectors and tamper detection, including cross-implementation vectors against `ipfs-unixfs-importer`, while relay tests mock the network for every success and failure branch. A `PaymentReceiver` fixture asserts that a rejected ETH transfer rolls the whole transaction back.
+The suite contains **156 tests, all passing** across 21 suites. Contract tests deploy the contract inside an in-process EthereumJS VM and drive continuous state with signed transactions — no MetaMask, RPC or test ETH required — under two compilation profiles that reproduce both the repository build and the live deployment, including dynamic milestone configurations, rounding-dust absorption and invalid-configuration reverts. Dedicated IPFS tests cover deterministic packaging, known CID vectors and tamper detection, including cross-implementation vectors against `ipfs-unixfs-importer`, while relay tests mock the network for every success and failure branch. A `PaymentReceiver` fixture asserts that a rejected ETH transfer rolls the whole transaction back.
 
 ## Deployment and reproducibility
 
@@ -187,7 +187,7 @@ Reproducible evidence (runtime hex, standard input JSON and metadata) is written
 - A CID proves that content has not been tampered with; it does not prove authorship, legitimacy or that the deliverable meets the milestone's goal. Backers still make that judgement.
 - Public gateways and pinning services are external infrastructure: gateways can be slow or unreachable, and long-term availability depends on active pinning.
 - A backer supplying more than half the funding can approve a milestone alone.
-- The contract supports two fixed stages and has no separate on-chain dispute resolution process.
+- Milestones are fixed at creation and cannot be edited afterwards, and the contract has no separate on-chain dispute resolution process.
 - The client-side manifest timestamp is informational only; the authoritative time is always the block timestamp.
 - React component-level regression tests are not yet wired in; the test helpers already include a reusable fake wallet for that purpose.
 
