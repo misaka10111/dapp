@@ -1697,3 +1697,73 @@ footer .brand {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Dynamic milestone editor on the Create project form */
+.milestone-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.milestone-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  background: var(--surface);
+}
+.milestone-row-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.milestone-row-head .milestone-number {
+  width: 30px;
+  height: 30px;
+}
+.milestone-pct {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--ink-2);
+}
+.milestone-pct span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.milestone-pct input {
+  width: 76px;
+  padding: 8px 10px;
+  text-align: right;
+}
+.milestone-goal {
+  margin-bottom: 0;
+}
+.milestone-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.pct-total {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.pct-total.ok {
+  color: var(--success);
+}
+.pct-total.bad {
+  color: var(--danger);
+}
+@media (max-width: 480px) {
+  .milestone-editor-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
