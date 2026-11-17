@@ -4,6 +4,7 @@ import {
   deadlineView,
   expiryRefundState,
   remainingText,
+  stageAmounts,
   stageBudget,
   errorMessage,
   eth,
@@ -134,6 +135,35 @@ describe("stageBudget", () => {
     for (const total of [1n, 2n, 3n, 7n, 99n, 100n, 12345n, 10n ** 18n + 1n]) {
       assert.equal(stageBudget(total, 0), 0n);
       assert.equal(stageBudget(total, 100), total);
+    }
+  });
+});
+
+describe("stageAmounts", () => {
+  test("keeps a single milestone equal to the whole total", () => {
+    assert.deepEqual(stageAmounts(100n, [100]), [100n]);
+    assert.deepEqual(stageAmounts(7n, [100]), [7n]);
+  });
+
+  test("gives every non-final stage its rounded share", () => {
+    assert.deepEqual(stageAmounts(100n, [10, 30, 30, 30]), [10n, 30n, 30n, 30n]);
+    assert.deepEqual(stageAmounts(100n, [40, 60]), [40n, 60n]);
+  });
+
+  test("pays rounding dust to the last milestone so no wei is stranded", () => {
+    assert.deepEqual(stageAmounts(7n, [10, 30, 30, 30]), [0n, 2n, 2n, 3n]);
+    assert.deepEqual(stageAmounts(1n, [50, 50]), [0n, 1n]);
+    assert.deepEqual(stageAmounts(99n, [33, 33, 34]), [32n, 32n, 35n]);
+  });
+
+  test("always sums to the configured total", () => {
+    for (const total of [1n, 3n, 7n, 99n, 12345n, 10n ** 18n + 1n]) {
+      const amounts = stageAmounts(total, [10, 20, 30, 40]);
+      assert.equal(
+        amounts.reduce((sum, amount) => sum + amount, 0n),
+        total,
+        `stage amounts must sum for ${total}`,
+      );
     }
   });
 });

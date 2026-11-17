@@ -26,7 +26,7 @@ import {
   positiveEth,
   remainingText,
   shortAddress,
-  stageBudget,
+  stageAmounts,
 } from "./utils.js";
 import EvidenceForm from "./EvidenceForm.jsx";
 import EvidenceView from "./EvidenceView.jsx";
@@ -595,11 +595,17 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
         <span>Evidence → Approval → Release</span>
       </div>
 
-      {milestones.map((m, index) => {
+      {(() => {
+        const releaseAmounts = stageAmounts(
+          p.totalRaised,
+          milestones.map((m) => Number(m.pct)),
+        );
+        return milestones.map((m, index) => {
         const isCurrentStage = BigInt(index) === p.currentMilestone;
         const current = p.status === 1n && isCurrentStage;
         const projected = p.status === 0n;
-        const stageAmount = stageBudget(p.totalRaised, Number(m.pct));
+        const stageAmount = releaseAmounts[index] ?? 0n;
+        const displayAmount = m.withdrawn ? m.withdrawnAmount : stageAmount;
         const deadline =
           isCurrentStage && milestoneWindow?.deadline > 0n
             ? deadlineView(milestoneWindow.deadline, milestoneWindow.open, now)
@@ -651,7 +657,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
                 <b>
                   {projected && p.totalRaised === 0n
                     ? "—"
-                    : `${eth(stageAmount)} ETH`}
+                    : `${eth(displayAmount)} ETH`}
                 </b>
                 {projected && p.totalRaised > 0n && (
                   <> of {eth(p.totalRaised)} ETH raised</>
@@ -795,6 +801,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
             </div>
           </article>
         );
+        });
       })}
 
       {!ready && (
