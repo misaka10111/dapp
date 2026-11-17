@@ -888,23 +888,25 @@ export default function App() {
       const [rows, details] = await Promise.all([
         Promise.all(
           ids.map(async (id) => {
-            const project = await contract.getProject(id, snapshot);
+            // The backer state call replaces separate contribution and per-milestone vote reads.
+            const [project, backerState] = await Promise.all([
+              contract.getProject(id, snapshot),
+              account
+                ? contract.getBackerState(id, account, snapshot)
+                : null,
+            ]);
             const row = { id, ...project.toObject() };
             if (!account) return row;
-            // Extra per-row data powers the "I backed" / "needs my approval"
-            // filters. Reads only, so no wallet prompt.
-            const stage = Number(project.currentMilestone);
-            const [contribution, approvedNow] = await Promise.all([
-              contract.contributions(id, account, snapshot),
-              contract.hasApproved(id, stage, account, snapshot),
-            ]);
+            const approvals = Array.from(backerState.approvals);
+            const stage = Number(row.currentMilestone);
             const extra = {
-              contribution,
-              approvedNow,
+              contribution: backerState.contribution,
+              approvedNow: approvals[stage] ?? false,
               submitted: false,
               approved: false,
+              reviewOpen: false,
             };
-            if (project.status === 1n && contribution > 0n && !approvedNow) {
+            if (Number(row.status) === 1 && extra.contribution > 0n && !extra.approvedNow) {
               const [milestone, window] = await Promise.all([
                 contract.getMilestone(id, stage, snapshot),
                 readMilestoneWindow(contract, id, snapshot),
@@ -921,8 +923,7 @@ export default function App() {
           : (async () => {
               const [
                 project,
-                contribution,
-                refunded,
+                backerState,
                 milestoneWindow,
                 expiredRefundAmount,
                 claimablePayout,
@@ -930,11 +931,8 @@ export default function App() {
               ] = await Promise.all([
                 contract.getProject(selected, snapshot),
                 account
-                  ? contract.contributions(selected, account, snapshot)
-                  : 0n,
-                account
-                  ? contract.refunded(selected, account, snapshot)
-                  : false,
+                  ? contract.getBackerState(selected, account, snapshot)
+                  : null,
                 readMilestoneWindow(contract, selected, snapshot),
                 account
                   ? readExpiredRefundAmount(contract, selected, account, snapshot)
@@ -944,24 +942,21 @@ export default function App() {
               ]);
               const stageCount = Number(milestoneCount);
               const indices = Array.from({ length: stageCount }, (_, i) => i);
-              const [milestoneRows, approvals] = await Promise.all([
-                Promise.all(indices.map((i) =>
-                  contract.getMilestone(selected, i, snapshot))),
-                Promise.all(
-                  account
-                    ? indices.map((i) =>
-                      contract.hasApproved(selected, i, account, snapshot))
-                    : indices.map(() => false),
-                ),
-              ]);
+              const milestoneRows = await Promise.all(
+                indices.map((i) => contract.getMilestone(selected, i, snapshot)),
+              );
+              const milestones = milestoneRows.map((m) => m.toObject());
+              const approvals = account
+                ? Array.from(backerState.approvals)
+                : milestones.map(() => false);
               return {
                 id: selected,
                 account,
                 blockTimestamp: block.timestamp,
                 project: project.toObject(),
-                milestones: milestoneRows.map((m) => m.toObject()),
-                contribution,
-                refunded,
+                milestones,
+                contribution: account ? backerState.contribution : 0n,
+                refunded: account ? backerState.hasRefunded : false,
                 approvals,
                 milestoneWindow,
                 expiredRefundAmount,

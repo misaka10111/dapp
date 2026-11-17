@@ -52,6 +52,11 @@ contract MilestoneFund {
     uint8 public constant MIN_MILESTONES = 1;
     uint8 public constant MAX_MILESTONES = 10;
 
+    /// @notice Data-access ABI version. The frontend refuses to connect when it differs.
+    function contractVersion() external pure returns (uint16) {
+        return 2;
+    }
+
     uint256 public projectCount;
     mapping(uint256 => Project) private projects;
     mapping(uint256 => Milestone[]) private milestones;
@@ -367,6 +372,18 @@ contract MilestoneFund {
 
     function getProject(uint256 projectId) external view validProject(projectId) returns (Project memory) {
         return projects[projectId];
+    }
+
+    /// @notice One call for the connected backer's contribution, refund flag and votes.
+    function getBackerState(uint256 projectId, address backer)
+        external view validProject(projectId)
+        returns (uint256 contribution, bool hasRefunded, bool[] memory approvals)
+    {
+        bool[] memory votes = new bool[](milestones[projectId].length);
+        for (uint256 i = 0; i < votes.length; i++) {
+            votes[i] = hasApproved[projectId][uint8(i)][backer];
+        }
+        return (contributions[projectId][backer], refunded[projectId][backer], votes);
     }
 
     function getMilestoneCount(uint256 projectId) external view validProject(projectId) returns (uint256) {

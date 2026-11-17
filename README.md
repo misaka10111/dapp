@@ -70,6 +70,7 @@ The contract is `contracts/MilestoneFund.sol` (Solidity ^0.8.24). Any number of 
 - `escrowBalance` tracks the funds still held for the project; `claimablePayouts` tracks allocations released for later collection.
 - Each milestone carries a `uint16 pct` release percentage and a `bytes32 evidenceCid` alongside its goal, vote and release state; milestones are stored in a per-project dynamic array.
 - Per-backer mappings record contributions, votes and claimed refunds by wallet address.
+- `contractVersion()` lets the frontend reject an older deployment before it makes dynamic-milestone calls, and `getBackerState()` returns a backer's contribution, refund flag and all milestone votes in one read.
 
 **Voting and allocation.** Voting weight equals the ETH accepted from each backer, and a milestone passes iff approving weight is strictly greater than 50% of `totalRaised`. Each non-final payout is `floor(totalRaised × pct / 100)` for that milestone's configured percentage, rounded down to a whole wei. The final milestone pays the remaining escrow balance, which carries the rounding remainder so the escrow ends at zero.
 
@@ -85,7 +86,7 @@ The web app uses React with Vite as the build tool and Ethers.js for contract ca
 
 - A `JsonRpcProvider` against a public Sepolia RPC handles the read-only path; a `BrowserProvider` with MetaMask handles signed transactions.
 - The interface validates the selected chain and account before requesting a signer, and exposes wallet confirmation and pending states. Refreshes read funding, milestone and refund figures from the same block number so the views stay consistent.
-- The read functions `getMilestoneWindow` and `getExpiredRefundAmount` drive the deadline indicators and refund amounts shown in the UI.
+- The read functions `getMilestoneWindow` and `getExpiredRefundAmount` drive the deadline indicators and refund amounts shown in the UI, while `getBackerState` batches the connected account's contribution, refund flag and milestone votes.
 - The Vite build splits vendor code into separate `ethers`, `react` and `ipfs` chunks so no chunk exceeds the 500 KB warning threshold.
 
 ## Technology stack

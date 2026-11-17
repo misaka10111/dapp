@@ -10,6 +10,7 @@ import abi from "./abi/MilestoneFund.json" with { type: "json" };
 
 export const SEPOLIA_CHAIN_ID = 11155111n;
 export const EXPLORER = "https://sepolia.etherscan.io";
+export const SUPPORTED_CONTRACT_VERSION = 2n;
 
 // Chat apps and slides often rewrite the letter case of a checksummed address,
 // which makes isAddress() reject an otherwise correct address. The hex digits
@@ -84,7 +85,13 @@ export async function checkedContract(provider, config = CONFIG) {
     throw new Error(
       "No contract at this Sepolia address. Check your configuration.",
     );
-  return new Contract(getAddress(config.contractAddress), ABI, provider);
+  const contract = new Contract(getAddress(config.contractAddress), ABI, provider);
+  const version = await readOptionalContractValue(() => contract.contractVersion());
+  if (version !== SUPPORTED_CONTRACT_VERSION)
+    throw new Error(
+      "This contract does not support dynamic milestones. Deploy the v2 contract and update VITE_CONTRACT_ADDRESS.",
+    );
+  return contract;
 }
 
 async function readOptionalContractValue(read) {

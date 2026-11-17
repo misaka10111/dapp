@@ -563,6 +563,30 @@ for (const profile of profiles) {
     assert.equal((await h.read("getProject", [id])).escrowBalance, 0n);
   });
 
+  test(`${profile.name}: batch getters return the same data as individual reads`, async () => {
+    const h = await localChain(artifacts);
+    const pcts = [10, 30, 30, 30];
+    const goals = pcts.map((_, i) => `Stage ${i + 1}`);
+    const id = await h.create({ goals, pcts });
+    await h.send("B", "contribute", [id], { value: 100n });
+    await h.send("A", "submitEvidence", evidence(id, 0));
+    await h.send("B", "approveMilestone", [id, 0]);
+
+    assert.equal(await h.read("contractVersion"), 2n);
+
+    const project = await h.read("getProject", [id]);
+    assert.equal(project.totalRaised, 100n);
+    assert.equal(await h.read("getMilestoneCount", [id]), 4n);
+    assert.equal(await h.read("claimablePayouts", [id]), 0n);
+    assert.equal((await h.read("getMilestone", [id, 0])).pct, 10n);
+    assert.equal((await h.read("getMilestone", [id, 3])).pct, 30n);
+
+    const state = await h.read("getBackerState", [id, h.address("B")]);
+    assert.equal(state[0], 100n);
+    assert.equal(state[1], false);
+    assert.deepEqual(state[2].toArray(), [true, false, false, false]);
+  });
+
   test(`${profile.name}: invalid milestone configurations revert without changing state`, async () => {
     const h = await localChain(artifacts);
     const base = ["Local test", "Continuous state test", 100n, h.now() + 100n];

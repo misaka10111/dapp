@@ -83,7 +83,11 @@ export async function localChain(
     const result = await transact(actor, {
       data: `0x${artifact.evm.bytecode.object}${iface.encodeDeploy(args).slice(2)}`,
     });
-    assert.equal(result.receipt.status, 1, "Local contract deployment must succeed");
+    assert.equal(
+      result.receipt.status,
+      1,
+      `Local contract deployment must succeed: ${result.execResult.exceptionError?.error ?? "no exception"} ${bytesToHex(result.execResult.returnValue)}`,
+    );
     return { address: result.createdAddress, iface };
   }
   const fund = await deploy("A", artifacts.fund, [approvalTimeout, submissionTimeout]);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { BrowserProvider, Contract, JsonRpcProvider } from "ethers";
+import { BrowserProvider, Contract, Interface, JsonRpcProvider } from "ethers";
 import {
   ABI,
   CONFIGURED,
@@ -31,11 +31,17 @@ import {
 const ADDRESS = "0x9b824CA674432B390E30A5164a76c04EeAa8f686";
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const configured = () => resolveConfig(ADDRESS, "");
+const ABI_INTERFACE = new Interface(ABI);
 
 /** A provider double: only the calls checkedContract actually makes. */
-const providerFor = ({ chainId = SEPOLIA_CHAIN_ID, code = "0x6000" } = {}) => ({
+const providerFor = ({
+  chainId = SEPOLIA_CHAIN_ID,
+  code = "0x6000",
+  version = 2n,
+} = {}) => ({
   getNetwork: async () => ({ chainId }),
   getCode: async () => code,
+  call: async () => ABI_INTERFACE.encodeFunctionResult("contractVersion", [version]),
 });
 
 describe("module defaults without Vite env", () => {
@@ -211,6 +217,25 @@ describe("checkedContract", () => {
     assert.equal(contract.target, ADDRESS);
   });
 
+  test("rejects a contract that reports an unsupported version", async () => {
+    await assert.rejects(
+      checkedContract(providerFor({ version: 1n }), configured()),
+      /does not support dynamic milestones/,
+    );
+  });
+
+  test("rejects an older deployment that has no version selector", async () => {
+    const provider = {
+      getNetwork: async () => ({ chainId: SEPOLIA_CHAIN_ID }),
+      getCode: async () => "0x6000",
+      call: async () => "0x",
+    };
+    await assert.rejects(
+      checkedContract(provider, configured()),
+      /does not support dynamic milestones/,
+    );
+  });
+
   test("checks the address from the injected config, not the module constant", async () => {
     let probed = "";
     const provider = {
@@ -219,6 +244,7 @@ describe("checkedContract", () => {
         probed = address;
         return "0x6000";
       },
+      call: async () => ABI_INTERFACE.encodeFunctionResult("contractVersion", [2n]),
     };
     await checkedContract(provider, resolveConfig("0x0000000000000000000000000000000000000001", ""));
     assert.equal(probed, "0x0000000000000000000000000000000000000001");
