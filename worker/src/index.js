@@ -3,8 +3,36 @@
 // server-side pinning quota can never be spent on malformed or mismatched claims.
 
 import { CarReader } from "@ipld/car";
+import { sha256 } from "multiformats/hashes/sha2";
 import { digestFromCid, normalizeDigestHex } from "../../src/ipfs.js";
 import { pinCar } from "./pinning.js";
+
+export const MAX_CAR_BYTES = 32 * 1024 * 1024;
+export const MAX_CAR_BLOCKS = 8192;
+export const DEFAULT_PIN_RATE_LIMIT = 30;
+const RATE_WINDOW_MS = 60_000;
+const rateBuckets = new Map();
+
+export function resetRateLimits() {
+  rateBuckets.clear();
+}
+
+function allowRateLimit(identity, limit, now = Date.now()) {
+  const bucket = rateBuckets.get(identity);
+  if (!bucket || now >= bucket.resetAt) {
+    rateBuckets.set(identity, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return true;
+  }
+  if (bucket.count >= limit) return false;
+  bucket.count++;
+  return true;
+}
+
+function bytesEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 function corsHeaders(env, origin) {
   const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim());
@@ -39,10 +67,17 @@ export default {
       return json({ ok: true }, cors);
 
     if (request.method === "POST" && url.pathname === "/pin") {
-      if (env.RELAY_KEY) {
-        if (request.headers.get("x-relay-key") !== env.RELAY_KEY)
-          return json({ error: "Invalid relay key" }, cors, 401);
-      }
+      if (!env.RELAY_KEY)
+        return json({ error: "Relay key is not configured" }, cors, 503);
+      if (request.headers.get("x-relay-key") !== env.RELAY_KEY)
+        return json({ error: "Invalid relay key" }, cors, 401);
+
+      const limit = Number(env.RATE_LIMIT ?? DEFAULT_PIN_RATE_LIMIT);
+      if (!Number.isInteger(limit) || limit <= 0)
+        return json({ error: "Invalid rate limit" }, cors, 500);
+      const identity = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      if (!allowRateLimit(identity, limit))
+        return json({ error: "Too many pin requests" }, cors, 429);
 
       let expected;
       try {
@@ -56,6 +91,9 @@ export default {
       }
 
       const carBytes = new Uint8Array(await request.arrayBuffer());
+      if (carBytes.length === 0 || carBytes.length > MAX_CAR_BYTES)
+        return json({ error: "CAR size out of range" }, cors, 413);
+
       let reader;
       try {
         reader = await CarReader.fromBytes(carBytes);
@@ -73,9 +111,15 @@ export default {
           400,
         );
 
+      let blockCount = 0;
       for await (const cid of reader.cids()) {
+        if (++blockCount > MAX_CAR_BLOCKS)
+          return json({ error: "CAR contains too many blocks" }, cors, 413);
         const block = await reader.get(cid);
         if (!block) return json({ error: "Incomplete CAR" }, cors, 400);
+        const digest = await sha256.digest(block.bytes);
+        if (!bytesEqual(digest.digest, cid.multihash.digest))
+          return json({ error: "CAR block does not match its CID" }, cors, 400);
       }
 
       try {

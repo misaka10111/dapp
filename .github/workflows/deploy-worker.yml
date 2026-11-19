@@ -37,6 +37,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run quality gate before deploying
+        run: npm run format:check && npm test
+
       - name: Deploy with Wrangler
         env:
           # Repository secret: scoped Cloudflare API token allowed to deploy Workers.

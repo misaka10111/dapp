@@ -20,12 +20,13 @@ export class RelayError extends Error {
 export async function pinEvidence(relayUrl, car, digest, relayKey) {
   const expected = normalizeDigestHex(digest);
   if (!relayUrl) throw new RelayError("Pin relay URL is not configured", 0);
+  if (!relayKey) throw new RelayError("Pin relay key is not configured", 0);
 
   const headers = {
     "Content-Type": "application/vnd.ipld.car",
     "x-evidence-digest": expected,
+    "x-relay-key": relayKey,
   };
-  if (relayKey) headers["x-relay-key"] = relayKey;
 
   let response;
   try {

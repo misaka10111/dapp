@@ -22,8 +22,8 @@ sequenceDiagram
     participant C as MilestoneFund v2
 
     UI->>UI: Pack files + manifest into UnixFS CAR
-    UI->>W: POST /pin (CAR + x-evidence-digest)
-    W->>W: Verify root matches digest, every block present
+    UI->>W: POST /pin (CAR + x-evidence-digest + x-relay-key)
+    W->>W: Verify root, every block hash, size and rate limits
     W->>P: Upload CAR with server-side JWT
     P-->>W: Root CID / duplicate flag
     W-->>UI: ok, digest, cid
@@ -91,16 +91,19 @@ Returns `{ "ok": true }` for uptime checks.
 | Header | Required | Purpose |
 | --- | --- | --- |
 | `x-evidence-digest` | yes | the 32-byte digest as a 0x-prefixed hex string |
-| `x-relay-key` | when `RELAY_KEY` is set | shared secret check |
+| `x-relay-key` | yes | shared secret check |
 | `Content-Type` | yes | `application/vnd.ipld.car` |
 
 The body is the raw CAR. The handler:
 
-1. rejects an invalid or missing digest header (`400`);
-2. parses the CAR and requires exactly one root (`400`);
-3. verifies the root digest equals the header (`400`);
-4. walks every CID and confirms each block is present (`400`);
-5. forwards the CAR to the pinning service and returns the result.
+1. requires `RELAY_KEY` to be configured and matches the request header;
+2. applies a best-effort per-IP rate limit within the Worker isolate;
+3. rejects an invalid or missing digest header (`400`);
+4. rejects an empty or oversized body over 32 MiB (`413`);
+5. parses the CAR and requires exactly one root (`400`);
+6. verifies the root digest equals the header (`400`);
+7. walks every CID, confirms the block is present, checks the block count limit and verifies its SHA-256 hash matches the CID (`400`/`413`);
+8. forwards the CAR to the pinning service and returns the result.
 
 Success response:
 
@@ -108,7 +111,7 @@ Success response:
 { "ok": true, "digest": "0x…", "cid": "Qm…", "isDuplicate": false }
 ```
 
-CORS is controlled by the `ALLOWED_ORIGINS` variable (comma-separated). The default allow-list contains the GitHub Pages origin and the local Vite server. The pinning adapter is isolated in `worker/src/pinning.js`; swapping providers means replacing that module only.
+CORS is controlled by the `ALLOWED_ORIGINS` variable (comma-separated). The default allow-list contains the GitHub Pages origin and the local Vite server. Requests are additionally gated by the mandatory `RELAY_KEY`, a 32 MiB CAR size limit, an 8192-block limit and a best-effort per-IP rate limit (default 30 requests per minute within one Worker isolate; override it with `RATE_LIMIT`). The pinning adapter is isolated in `worker/src/pinning.js`; swapping providers means replacing that module only.
 
 ## 6. Operator runbook
 
@@ -131,7 +134,9 @@ npm run worker:deploy
 
 # server-side secrets
 npx wrangler secret put PINATA_JWT --config worker/wrangler.jsonc
-npx wrangler secret put RELAY_KEY  --config worker/wrangler.jsonc   # optional
+npx wrangler secret put RELAY_KEY  --config worker/wrangler.jsonc   # required
+# optional: requests per minute per IP inside one Worker isolate
+npx wrangler secret put RATE_LIMIT  --config worker/wrangler.jsonc
 ```
 
 The repository workflow `.github/workflows/deploy-worker.yml` can deploy automatically on changes under `worker/` using the `WRANGLER_API_TOKEN` repository secret.
@@ -151,7 +156,7 @@ Set in `.env.local` and as GitHub Pages variables:
 | --- | --- |
 | `VITE_CONTRACT_ADDRESS` | the v2 contract address |
 | `VITE_PIN_RELAY_URL` | the deployed Worker base URL |
-| `VITE_PIN_RELAY_KEY` | the shared key, if `RELAY_KEY` is configured |
+| `VITE_PIN_RELAY_KEY` | the required shared key matching the Worker secret |
 | `VITE_SEPOLIA_RPC_URL` | optional Sepolia RPC |
 
 ### 6.5 End-to-end walkthrough

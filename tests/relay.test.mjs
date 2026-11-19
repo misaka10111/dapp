@@ -49,7 +49,7 @@ test("401 relay key failure surfaces the server error", async () => {
     mockResponse(401, { error: "Invalid relay key" }),
   );
   await assert.rejects(
-    pinEvidence("https://relay.example", CAR, DIGEST),
+    pinEvidence("https://relay.example", CAR, DIGEST, "secret"),
     (err) => err instanceof RelayError && err.status === 401 && /relay key/.test(err.message),
   );
 });
@@ -59,7 +59,7 @@ test("400 root mismatch is reported as a relay error", async () => {
     mockResponse(400, { error: "CAR root does not match x-evidence-digest" }),
   );
   await assert.rejects(
-    pinEvidence("https://relay.example", CAR, DIGEST),
+    pinEvidence("https://relay.example", CAR, DIGEST, "secret"),
     (err) => err.status === 400 && /root/.test(err.message),
   );
 });
@@ -69,7 +69,7 @@ test("429 rate limit maps to the HTTP status", async () => {
     mockResponse(429, { error: "Rate limited" }),
   );
   await assert.rejects(
-    pinEvidence("https://relay.example", CAR, DIGEST),
+    pinEvidence("https://relay.example", CAR, DIGEST, "secret"),
     (err) => err.status === 429,
   );
 });
@@ -79,7 +79,7 @@ test("network failure produces a status-0 RelayError", async () => {
     throw new TypeError("Failed to fetch");
   });
   await assert.rejects(
-    pinEvidence("https://relay.example", CAR, DIGEST),
+    pinEvidence("https://relay.example", CAR, DIGEST, "secret"),
     (err) => err.status === 0 && /Cannot reach/.test(err.message),
   );
 });
@@ -89,7 +89,7 @@ test("response digest mismatch is rejected even with HTTP 200", async () => {
     mockResponse(200, { digest: "0x" + "cd".repeat(32), cid: "QmOther" }),
   );
   await assert.rejects(
-    pinEvidence("https://relay.example", CAR, DIGEST),
+    pinEvidence("https://relay.example", CAR, DIGEST, "secret"),
     /digest does not match/,
   );
 });
@@ -103,12 +103,11 @@ test("missing relay URL fails before any fetch", async () => {
   assert.equal(fetched, false);
 });
 
-test("omits the relay key header when no key is given", async () => {
-  let seenInit;
-  mock.method(globalThis, "fetch", async (url, init) => {
-    seenInit = init;
-    return mockResponse(200, { digest: DIGEST, cid: "QmX" });
+test("missing relay key fails before any fetch", async () => {
+  let fetched = false;
+  mock.method(globalThis, "fetch", async () => {
+    fetched = true;
   });
-  await pinEvidence("https://relay.example", CAR, DIGEST);
-  assert.equal("x-relay-key" in seenInit.headers, false);
+  await assert.rejects(pinEvidence("https://relay.example", CAR, DIGEST), /key is not configured/);
+  assert.equal(fetched, false);
 });

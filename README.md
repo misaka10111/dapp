@@ -57,7 +57,7 @@ The evidence pipeline runs entirely on content-addressed data, with a minimal re
 
 1. **Local packaging.** The browser reads the selected files and a written summary, builds a fixed-parameter UnixFS directory (dag-pb, links sorted by name, 256 KiB leaf chunks) and exports a CAR with a single root CID.
 2. **Deterministic digest.** The CID uses the standard multihash prefix `0x1220` (SHA-256) followed by 32 digest bytes. The same inputs always produce the same CID; the on-chain field is a `bytes32` holding exactly those 32 bytes.
-3. **Pinning relay.** A Cloudflare Worker receives the CAR plus an `x-evidence-digest` header, verifies that the CAR root matches the header and that every block is present, then forwards it to the pinning service using a server-side secret. A mismatched or malformed CAR is rejected before any pinning quota is spent.
+3. **Pinning relay.** A Cloudflare Worker receives the CAR plus an `x-evidence-digest` header, verifies that the CAR root matches the header and that every present block hashes to its CID, enforces a shared key, size/block limits and a per-IP rate limit, then forwards it to the pinning service using a server-side secret. A mismatched or malformed CAR is rejected before any pinning quota is spent.
 4. **Verification.** The UI can fetch the archive from public gateways, recompute every hash and report a match against the on-chain digest; a single changed byte fails the check.
 
 CID versions are interchangeable views of the same digest: CIDv0 is the base58btc form (`Qm…`) and CIDv1 is the base32 form (`bafy…`). The full math, packaging parameters and operator runbook are in [`docs/ipfs-evidence.md`](docs/ipfs-evidence.md).
@@ -95,7 +95,7 @@ The web app uses React with Vite as the build tool and Ethers.js for contract ca
 | --- | --- |
 | Smart contract | Solidity 0.8.24, custom reentrancy guard, bytes32 content digest, no external dependencies |
 | Content addressing | multiformats, @ipld/dag-pb, @ipld/car, ipfs-unixfs; UnixFS/CAR packaging in the browser |
-| Pin relay | Cloudflare Worker, Pinata v3 pinning adapter, CORS allow-list, optional shared key |
+| Pin relay | Cloudflare Worker, Pinata v3 pinning adapter, CORS allow-list, required shared key, CAR size/block and rate limits |
 | Frontend | React 19, Vite 7, Ethers.js 6 |
 | Wallet | MetaMask (EIP-1193), Ethereum Sepolia |
 | Testing | Node.js built-in test runner, EthereumJS VM, in-process signed transactions |
