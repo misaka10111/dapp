@@ -168,7 +168,7 @@ function ContractInfo() {
   );
 }
 
-function CreateProject({ ready, busy, transact, onCreated }) {
+export function CreateProject({ ready, busy, transact, onCreated }) {
   const [rows, setRows] = useState([
     { goal: "", pct: "40" },
     { goal: "", pct: "60" },
@@ -360,7 +360,7 @@ function CreateProject({ ready, busy, transact, onCreated }) {
   );
 }
 
-function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) {
+export function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) {
   const {
     project: p,
     milestones,
@@ -802,7 +802,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
           </article>
         );
         });
-      })}
+      })()}
 
       {!ready && (
         <p className="form-note">Connect MetaMask on Sepolia to take part.</p>

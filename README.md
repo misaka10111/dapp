@@ -98,7 +98,7 @@ The web app uses React with Vite as the build tool and Ethers.js for contract ca
 | Pin relay | Cloudflare Worker, Pinata v3 pinning adapter, CORS allow-list, required shared key, CAR size/block and rate limits |
 | Frontend | React 19, Vite 7, Ethers.js 6 |
 | Wallet | MetaMask (EIP-1193), Ethereum Sepolia |
-| Testing | Node.js built-in test runner, EthereumJS VM, in-process signed transactions |
+| Testing | Node.js built-in test runner, EthereumJS VM, in-process signed transactions, Vitest + React Testing Library components |
 | CI/CD | GitHub Actions quality gate, GitHub Pages deployment, Worker deploy workflow |
 
 ## Project structure
@@ -157,9 +157,9 @@ Configuration is read from `.env.local`, which is git-ignored. Only public value
 | `VITE_CONTRACT_ADDRESS` | Deployed Sepolia contract address; point this at the v2 contract after deployment |
 | `VITE_SEPOLIA_RPC_URL` | Optional public HTTPS RPC for read-only browsing; when empty, reads go through MetaMask |
 | `VITE_PIN_RELAY_URL` | Base URL of the pin relay Worker; evidence submission is disabled without it |
-| `VITE_PIN_RELAY_KEY` | Optional shared key sent as the `x-relay-key` header |
+| `VITE_PIN_RELAY_KEY` | Required shared key sent as the `x-relay-key` header |
 
-Worker secrets are configured separately with Wrangler and never reach the browser: `PINATA_JWT` (a pin-only scoped token) and the optional `RELAY_KEY`.
+Worker secrets are configured separately with Wrangler and never reach the browser: `PINATA_JWT` (a pin-only scoped token) and the required `RELAY_KEY`.
 
 ## Testing
 
@@ -167,7 +167,7 @@ Worker secrets are configured separately with Wrangler and never reach the brows
 npm test
 ```
 
-The suite contains **156 tests, all passing** across 21 suites. Contract tests deploy the contract inside an in-process EthereumJS VM and drive continuous state with signed transactions — no MetaMask, RPC or test ETH required — under two compilation profiles that reproduce both the repository build and the live deployment, including dynamic milestone configurations, rounding-dust absorption and invalid-configuration reverts. Dedicated IPFS tests cover deterministic packaging, known CID vectors and tamper detection, including cross-implementation vectors against `ipfs-unixfs-importer`, while relay tests mock the network for every success and failure branch. A `PaymentReceiver` fixture asserts that a rejected ETH transfer rolls the whole transaction back.
+The suite contains **173 tests, all passing** across 22 Node suites plus a Vitest component suite. Contract tests deploy the contract inside an in-process EthereumJS VM and drive continuous state with signed transactions — no MetaMask, RPC or test ETH required — under two compilation profiles that reproduce both the repository build and the live deployment, including dynamic milestone configurations, rounding-dust absorption and invalid-configuration reverts. Dedicated IPFS tests cover deterministic packaging, known CID vectors and tamper detection, including cross-implementation vectors against `ipfs-unixfs-importer`, while relay tests mock the network for every success and failure branch. A `PaymentReceiver` fixture asserts that a rejected ETH transfer rolls the whole transaction back. The React milestone editor and project detail views are covered by component tests (`vitest run --environment jsdom tests/components`) that caught a real regression: a milestone list rendered as a bare function instead of its evaluated output.
 
 ## Deployment and reproducibility
 
@@ -190,7 +190,6 @@ Reproducible evidence (runtime hex, standard input JSON and metadata) is written
 - A backer supplying more than half the funding can approve a milestone alone.
 - Milestones are fixed at creation and cannot be edited afterwards, and the contract has no separate on-chain dispute resolution process.
 - The client-side manifest timestamp is informational only; the authoritative time is always the block timestamp.
-- React component-level regression tests are not yet wired in; the test helpers already include a reusable fake wallet for that purpose.
 
 ## License
 
