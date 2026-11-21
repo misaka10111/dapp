@@ -1609,6 +1609,11 @@ footer .brand {
   background: var(--danger-soft);
   border: 1px solid #f6c9c4;
 }
+.verify-result.unverified {
+  color: var(--warning, #8a5a00);
+  background: var(--warning-soft, #fdf3e0);
+  border: 1px solid #eed9ae;
+}
 
 /* ---------------------------------------------------------------- responsive */
 @media (max-width: 1120px) {

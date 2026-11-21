@@ -66,7 +66,13 @@ export default {
       const roots = await reader.getRoots();
       if (roots.length !== 1)
         return json({ error: "CAR must have exactly one root" }, cors, 400);
-      if (digestFromCid(roots[0]) !== expected)
+      let rootDigest;
+      try {
+        rootDigest = digestFromCid(roots[0]);
+      } catch {
+        return json({ error: "CAR root CID must use sha256" }, cors, 400);
+      }
+      if (rootDigest !== expected)
         return json(
           { error: "CAR root does not match x-evidence-digest" },
           cors,

@@ -38,8 +38,11 @@ function toHex(bytes) {
 }
 
 function fromHex(hex) {
+  if (typeof hex !== "string") throw new Error("Invalid hex string");
   const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
-  if (clean.length % 2 !== 0) throw new Error("Invalid hex string");
+  // parseInt silently coerces invalid digits (NaN becomes 0), so reject them first.
+  if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean))
+    throw new Error("Invalid hex string");
   const bytes = new Uint8Array(clean.length / 2);
   for (let i = 0; i < bytes.length; i++)
     bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
