@@ -110,12 +110,14 @@ export default function EvidenceView({ evidence, digest }) {
 
       {result && (
         <p
-          className={`verify-result ${result.match ? "match" : "mismatch"}`}
+          className={`verify-result ${result.failed ? "unverified" : result.match ? "match" : "mismatch"}`}
           role="status"
         >
-          {result.match
-            ? `✓ Match · ${result.scope} · ${result.checkedBlocks} block(s) via ${result.gateway}`
-            : `✗ Mismatch${result.reason ? ` · ${result.reason}` : ""}`}
+          {result.failed
+            ? `⚠ Could not verify${result.reason ? ` · ${result.reason}` : ""}`
+            : result.match
+              ? `✓ Match · ${result.scope} · ${result.checkedBlocks} block(s) via ${result.gateway}`
+              : `✗ Mismatch${result.reason ? ` · ${result.reason}` : ""}`}
         </p>
       )}
     </div>

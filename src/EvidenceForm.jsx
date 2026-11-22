@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 
 import { buildEvidencePackage, readBrowserFile } from "./ipfs.js";
 import { pinEvidence } from "./relay.js";
@@ -13,8 +13,11 @@ export default function EvidenceForm({ index, ready, busy, onSubmit }) {
   const [stage, setStage] = useState("idle"); // idle | packing | pinning | ready | error
   const [packageResult, setPackageResult] = useState(null);
   const [error, setError] = useState("");
+  // Invalidates an in-flight prepare when the inputs change underneath it.
+  const prepareRun = useRef(0);
 
   function resetPackage() {
+    prepareRun.current++;
     setStage("idle");
     setPackageResult(null);
     setError("");
@@ -27,6 +30,7 @@ export default function EvidenceForm({ index, ready, busy, onSubmit }) {
 
   async function prepare() {
     setError("");
+    const run = ++prepareRun.current;
     try {
       const text = summary.trim();
       if (!text) throw new Error("Write a summary of what you delivered.");
@@ -36,8 +40,10 @@ export default function EvidenceForm({ index, ready, busy, onSubmit }) {
         throw new Error("Attach at least one evidence file.");
 
       const inputs = await Promise.all(fileList.map(readBrowserFile));
+      if (run !== prepareRun.current) return;
       setStage("packing");
       const result = await buildEvidencePackage(inputs, text);
+      if (run !== prepareRun.current) return;
 
       setStage("pinning");
       const pinned = await pinEvidence(
@@ -46,9 +52,12 @@ export default function EvidenceForm({ index, ready, busy, onSubmit }) {
         result.digestHex,
         PIN_RELAY_KEY,
       );
-      setPackageResult({ ...result, pinned });
+      if (run !== prepareRun.current) return;
+      // Snapshot the packaged summary so the on-chain text always matches the manifest.
+      setPackageResult({ ...result, pinned, summary: text });
       setStage("ready");
     } catch (e) {
+      if (run !== prepareRun.current) return;
       setError(errorMessage(e));
       setStage("error");
     }
@@ -57,14 +66,14 @@ export default function EvidenceForm({ index, ready, busy, onSubmit }) {
   async function submit(event) {
     event.preventDefault();
     if (stage !== "ready" || !packageResult) return;
-    await onSubmit(index, packageResult.digestHex, summary.trim());
+    await onSubmit(index, packageResult.digestHex, packageResult.summary);
   }
 
   const working = stage === "packing" || stage === "pinning";
 
   return (
     <form className="evidence-form" onSubmit={submit}>
-      <fieldset disabled={!ready || busy}>
+      <fieldset disabled={!ready || busy || working}>
         <label>
           What did you deliver?
           <textarea

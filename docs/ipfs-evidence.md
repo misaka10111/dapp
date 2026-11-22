@@ -91,7 +91,7 @@ Returns `{ "ok": true }` for uptime checks.
 | Header | Required | Purpose |
 | --- | --- | --- |
 | `x-evidence-digest` | yes | the 32-byte digest as a 0x-prefixed hex string |
-| `x-relay-key` | yes | shared secret check |
+| `x-relay-key` | yes | shared key check (soft barrier, see below) |
 | `Content-Type` | yes | `application/vnd.ipld.car` |
 
 The body is the raw CAR. The handler:
@@ -112,6 +112,8 @@ Success response:
 ```
 
 CORS is controlled by the `ALLOWED_ORIGINS` variable (comma-separated). The default allow-list contains the GitHub Pages origin and the local Vite server. Requests are additionally gated by the mandatory `RELAY_KEY`, a 32 MiB CAR size limit, an 8192-block limit and a best-effort per-IP rate limit (default 30 requests per minute within one Worker isolate; override it with `RATE_LIMIT`). The pinning adapter is isolated in `worker/src/pinning.js`; swapping providers means replacing that module only.
+
+**The relay key is not a secret.** `VITE_PIN_RELAY_KEY` is embedded in the public browser bundle, so anyone can extract it and call the relay directly. It is a soft barrier against casual abuse, not an authentication boundary; the real credential is the server-side `PINATA_JWT`. Operators should monitor Pinata quota usage and add a stronger gate (for example Cloudflare Turnstile) before opening the app to untrusted traffic.
 
 ## 6. Operator runbook
 
