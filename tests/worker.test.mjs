@@ -2,7 +2,7 @@ import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { CarReader, CarWriter } from "@ipld/car";
 
-import worker, { resetRateLimits } from "../worker/src/index.js";
+import worker, { MAX_CAR_BYTES, resetRateLimits } from "../worker/src/index.js";
 import { buildEvidencePackage } from "../src/ipfs.js";
 
 const FIXED_NOW = "2026-11-16T04:00:00.000Z";
@@ -142,6 +142,23 @@ test("a block whose bytes do not match its CID is rejected", async () => {
   const response = await worker.fetch(await pinRequest({ ...pkg, car: corrupted }), ENV);
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /block does not match its CID/);
+  assert.equal(fetched, false);
+});
+
+test("an oversized declared body is rejected before pinning", async () => {
+  resetRateLimits();
+  let fetched = false;
+  mock.method(globalThis, "fetch", async () => {
+    fetched = true;
+    return new Response("{}", { status: 200 });
+  });
+  const pkg = await packageEvidence();
+  const request = await pinRequest(pkg);
+  request.headers.set("Content-Length", String(MAX_CAR_BYTES + 1));
+
+  const response = await worker.fetch(request, ENV);
+  assert.equal(response.status, 413);
+  assert.match((await response.json()).error, /CAR size out of range/);
   assert.equal(fetched, false);
 });
 

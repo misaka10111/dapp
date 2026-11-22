@@ -1470,9 +1470,9 @@ export default function App() {
                                   p.contribution > 0n ? "chip" : "muted-chip"
                                 }
                               >
-                                {p.contribution > 0n
-                                  ? `You backed ${eth(p.contribution)} ETH`
-                                  : "40% / 60% milestones"}
+                {p.contribution > 0n
+                  ? `You backed ${eth(p.contribution)} ETH`
+                  : "Custom milestone split"}
                               </span>
                               <span className="card-cta">View project ↗</span>
                             </div>

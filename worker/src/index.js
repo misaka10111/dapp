@@ -11,6 +11,8 @@ export const MAX_CAR_BYTES = 32 * 1024 * 1024;
 export const MAX_CAR_BLOCKS = 8192;
 export const DEFAULT_PIN_RATE_LIMIT = 30;
 const RATE_WINDOW_MS = 60_000;
+// Bounds the per-isolate bucket map against clients rotating source IPs.
+const RATE_BUCKET_CAP = 4096;
 const rateBuckets = new Map();
 
 export function resetRateLimits() {
@@ -18,6 +20,12 @@ export function resetRateLimits() {
 }
 
 function allowRateLimit(identity, limit, now = Date.now()) {
+  if (rateBuckets.size >= RATE_BUCKET_CAP) {
+    for (const [key, entry] of rateBuckets)
+      if (now >= entry.resetAt) rateBuckets.delete(key);
+    // Last resort: fail open rather than grow without bound.
+    if (rateBuckets.size >= RATE_BUCKET_CAP) rateBuckets.clear();
+  }
   const bucket = rateBuckets.get(identity);
   if (!bucket || now >= bucket.resetAt) {
     rateBuckets.set(identity, { count: 1, resetAt: now + RATE_WINDOW_MS });
@@ -90,6 +98,10 @@ export default {
         );
       }
 
+      // Reject an oversized declared body before buffering it into isolate memory.
+      const declared = Number(request.headers.get("Content-Length") ?? 0);
+      if (declared > MAX_CAR_BYTES)
+        return json({ error: "CAR size out of range" }, cors, 413);
       const carBytes = new Uint8Array(await request.arrayBuffer());
       if (carBytes.length === 0 || carBytes.length > MAX_CAR_BYTES)
         return json({ error: "CAR size out of range" }, cors, 413);
