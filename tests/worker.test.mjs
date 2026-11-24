@@ -1,6 +1,9 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { CarReader, CarWriter } from "@ipld/car";
+import { CID } from "multiformats/cid";
+import { sha512 } from "multiformats/hashes/sha2";
+import * as raw from "multiformats/codecs/raw";
 
 import worker, { MAX_CAR_BYTES, resetRateLimits } from "../worker/src/index.js";
 import { buildEvidencePackage } from "../src/ipfs.js";
@@ -142,6 +145,32 @@ test("a block whose bytes do not match its CID is rejected", async () => {
   const response = await worker.fetch(await pinRequest({ ...pkg, car: corrupted }), ENV);
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /block does not match its CID/);
+  assert.equal(fetched, false);
+});
+
+test("a CAR whose root CID is not sha256-based gets a clean 400", async () => {
+  resetRateLimits();
+  let fetched = false;
+  mock.method(globalThis, "fetch", async () => {
+    fetched = true;
+    return new Response("{}", { status: 200 });
+  });
+  const bytes = new TextEncoder().encode("hello");
+  const cid = CID.create(1, raw.code, await sha512.digest(bytes));
+  const { writer, out } = CarWriter.create([cid]);
+  const parts = [];
+  const drain = (async () => {
+    for await (const part of out) parts.push(part);
+  })();
+  await writer.put({ cid, bytes });
+  await writer.close();
+  await drain;
+  const car = concatBytes(parts);
+
+  const pkg = await packageEvidence();
+  const response = await worker.fetch(await pinRequest({ ...pkg, car }), ENV);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /sha256/);
   assert.equal(fetched, false);
 });
 

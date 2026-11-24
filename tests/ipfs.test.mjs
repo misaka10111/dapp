@@ -210,6 +210,13 @@ test("digest normalization validates length", () => {
   assert.throws(() => normalizeDigestHex("0x" + "ab".repeat(31)), /32 bytes/);
 });
 
+test("digest normalization rejects non-hex characters instead of zeroing them", () => {
+  assert.throws(() => normalizeDigestHex("0x" + "zz".repeat(32)), /Invalid hex/);
+  assert.throws(() => normalizeDigestHex("0x" + "ab".repeat(31) + "ag"), /Invalid hex/);
+  assert.throws(() => normalizeDigestHex("0x" + "ab".repeat(31) + "1g"), /Invalid hex/);
+  assert.throws(() => normalizeDigestHex(null), /Invalid hex/);
+});
+
 test("readBrowserFile converts a File-like object", async () => {
   const fakeFile = {
     name: "proof.png",
