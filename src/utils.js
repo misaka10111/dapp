@@ -6,8 +6,26 @@ export const eth = (value) => formatEther(value ?? 0n);
 // Only visual percentages use Number, after bigint arithmetic. ETH always stays bigint/string.
 export const percent = (part, total) =>
   total > 0n ? Number((part * 10000n) / total) / 100 : 0;
-export const budget = (total, index) =>
-  index === 0 ? (total * 2n) / 5n : total - (total * 2n) / 5n;
+// Rounded share of a milestone with the given integer percentage. The last milestone
+// is paid from the remaining escrow on-chain, so the floor never strands any wei.
+export const stageBudget = (total, pct) => (total * BigInt(pct)) / 100n;
+
+// The exact amount each milestone will release for a configured percentage split.
+// Every stage except the last takes its rounded share; the last stage receives the
+// remainder, matching the contract's escrow-clearing payout rule.
+export const stageAmounts = (total, pcts) => {
+  const amounts = [];
+  let paid = 0n;
+  for (let index = 0; index < pcts.length; index++) {
+    const amount =
+      index === pcts.length - 1
+        ? total - paid
+        : stageBudget(total, pcts[index]);
+    amounts.push(amount);
+    paid += amount;
+  }
+  return amounts;
+};
 
 export function deadlineView(deadline, open, now) {
   const secondsLeft = Math.max(0, Number(deadline) - now);

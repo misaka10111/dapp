@@ -94,9 +94,9 @@
       },
       {
         "indexed": false,
-        "internalType": "string",
-        "name": "evidenceUrl",
-        "type": "string"
+        "internalType": "bytes32",
+        "name": "evidenceCid",
+        "type": "bytes32"
       }
     ],
     "name": "EvidenceSubmitted",
@@ -350,6 +350,32 @@
   },
   {
     "inputs": [],
+    "name": "MAX_MILESTONES",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MIN_MILESTONES",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "SUBMISSION_TIMEOUT",
     "outputs": [
       {
@@ -443,6 +469,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "contractVersion",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -502,14 +541,14 @@
         "type": "uint256"
       },
       {
-        "internalType": "string",
-        "name": "firstGoal",
-        "type": "string"
+        "internalType": "string[]",
+        "name": "goals",
+        "type": "string[]"
       },
       {
-        "internalType": "string",
-        "name": "secondGoal",
-        "type": "string"
+        "internalType": "uint16[]",
+        "name": "pcts",
+        "type": "uint16[]"
       }
     ],
     "name": "createProject",
@@ -534,6 +573,40 @@
     "name": "finalizeFunding",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "projectId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "address",
+        "name": "backer",
+        "type": "address"
+      }
+    ],
+    "name": "getBackerState",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "contribution",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bool",
+        "name": "hasRefunded",
+        "type": "bool"
+      },
+      {
+        "internalType": "bool[]",
+        "name": "approvals",
+        "type": "bool[]"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -588,9 +661,9 @@
             "type": "string"
           },
           {
-            "internalType": "string",
-            "name": "evidenceUrl",
-            "type": "string"
+            "internalType": "bytes32",
+            "name": "evidenceCid",
+            "type": "bytes32"
           },
           {
             "internalType": "uint256",
@@ -606,6 +679,16 @@
             "internalType": "uint256",
             "name": "submittedAt",
             "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "openedAt",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint16",
+            "name": "pct",
+            "type": "uint16"
           },
           {
             "internalType": "bool",
@@ -626,6 +709,25 @@
         "internalType": "struct MilestoneFund.Milestone",
         "name": "",
         "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "projectId",
+        "type": "uint256"
+      }
+    ],
+    "name": "getMilestoneCount",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -828,9 +930,9 @@
         "type": "string"
       },
       {
-        "internalType": "string",
-        "name": "evidenceUrl",
-        "type": "string"
+        "internalType": "bytes32",
+        "name": "evidenceCid",
+        "type": "bytes32"
       }
     ],
     "name": "submitEvidence",

@@ -17,7 +17,6 @@ import {
   switchToSepolia,
 } from "./contract.js";
 import {
-  budget,
   deadlineView,
   errorMessage,
   eth,
@@ -26,9 +25,11 @@ import {
   percent,
   positiveEth,
   remainingText,
-  safeUrl,
   shortAddress,
+  stageAmounts,
 } from "./utils.js";
+import EvidenceForm from "./EvidenceForm.jsx";
+import EvidenceView from "./EvidenceView.jsx";
 
 const STATUS = ["Funding", "Successful", "Failed", "Completed", "Expired"];
 const TONE = ["funding", "successful", "failed", "completed", "expired"];
@@ -62,8 +63,8 @@ function fundingDeadlineView(project, blockTimestamp, now) {
 // Stage position is already on chain, so the card can show progress for free.
 function stageText(project) {
   const stage = Number(project.currentMilestone);
-  if (Number(project.status) === 1) return `Milestone ${stage + 1} of 2`;
-  if (Number(project.status) === 3) return "Both milestones released";
+  if (Number(project.status) === 1) return `Milestone ${stage + 1}`;
+  if (Number(project.status) === 3) return "All milestones released";
   if (Number(project.status) === 2) return "Funding failed · refunds open";
   if (Number(project.status) === 4) return "Milestone expired · refunds open";
   return `Target ${eth(project.target)} ETH`;
@@ -109,16 +110,17 @@ function DetailPlaceholder({ onPick }) {
       <p className="eyebrow">Project detail</p>
       <h2>Pick a project to see its milestones</h2>
       <p className="muted">
-        Each project holds two stages. Evidence is submitted first, then backers
-        approve with the weight they contributed, and only then can the creator
-        withdraw.
+        Each project is split into one or more milestones chosen by its creator.
+        Evidence is submitted first, then backers approve with the weight they
+        contributed, and only then can the creator release that stage.
       </p>
       <ul className="placeholder-list">
         <li>
-          <strong>40%</strong> released after milestone 1 is approved
+          <strong>1–10</strong> milestones, each with a release percentage that
+          totals 100%
         </li>
         <li>
-          <strong>60%</strong> released after milestone 2 is approved
+          <strong>Custom split</strong> released stage by stage as backers approve
         </li>
         <li>
           <strong>&gt; 50%</strong> of contributed weight is required, exactly 50%
@@ -166,8 +168,33 @@ function ContractInfo() {
   );
 }
 
-function CreateProject({ ready, busy, transact, onCreated }) {
+export function CreateProject({ ready, busy, transact, onCreated }) {
+  const [rows, setRows] = useState([
+    { goal: "", pct: "40" },
+    { goal: "", pct: "60" },
+  ]);
   const [error, setError] = useState("");
+
+  const pctTotal = rows.reduce(
+    (sum, row) => sum + (parseInt(row.pct, 10) || 0),
+    0,
+  );
+  const canAdd = rows.length < 10;
+  const canRemove = rows.length > 1;
+
+  function updateRow(index, field, value) {
+    setRows((current) =>
+      current.map((row, i) => (i === index ? { ...row, [field]: value } : row)),
+    );
+  }
+  function addRow() {
+    if (canAdd) setRows((current) => [...current, { goal: "", pct: "" }]);
+  }
+  function removeRow(index) {
+    if (canRemove)
+      setRows((current) => current.filter((_, i) => i !== index));
+  }
+
   async function submit(event) {
     event.preventDefault();
     setError("");
@@ -177,16 +204,25 @@ function CreateProject({ ready, busy, transact, onCreated }) {
       const deadline = Math.floor(new Date(data.deadline).getTime() / 1000);
       if (!Number.isFinite(deadline) || deadline <= Date.now() / 1000)
         throw new Error("Choose a deadline in the future.");
-      for (const [key, max] of [
-        ["name", 120],
-        ["description", 4000],
-        ["firstGoal", 2000],
-        ["secondGoal", 2000],
-      ]) {
+      for (const [key, max] of [["name", 120], ["description", 4000]]) {
         data[key] = data[key].trim();
         if (!data[key] || new TextEncoder().encode(data[key]).length > max)
           throw new Error(`${key}: enter 1–${max} UTF-8 bytes.`);
       }
+      const goals = [];
+      const pcts = [];
+      for (const [i, row] of rows.entries()) {
+        const goal = row.goal.trim();
+        const pct = parseInt(row.pct, 10);
+        if (!goal || new TextEncoder().encode(goal).length > 2000)
+          throw new Error(`Milestone ${i + 1}: enter a goal of 1–2000 UTF-8 bytes.`);
+        if (!Number.isInteger(pct) || pct < 1 || pct > 100)
+          throw new Error(`Milestone ${i + 1}: enter a percentage from 1 to 100.`);
+        goals.push(goal);
+        pcts.push(pct);
+      }
+      if (pcts.reduce((a, b) => a + b, 0) !== 100)
+        throw new Error("Milestone percentages must add up to 100.");
       if (
         await transact("Create project", (c) =>
           c.createProject(
@@ -194,8 +230,8 @@ function CreateProject({ ready, busy, transact, onCreated }) {
             data.description,
             target,
             deadline,
-            data.firstGoal,
-            data.secondGoal,
+            goals,
+            pcts,
           ),
         )
       )
@@ -213,8 +249,8 @@ function CreateProject({ ready, busy, transact, onCreated }) {
         </div>
       </div>
       <p className="muted">
-        Set the funding target, the deadline, and the two deliverables backers
-        will approve.
+        Set the funding target, the deadline, and the milestones backers will
+        approve. Each milestone releases its percentage of the raised funds.
       </p>
       <form onSubmit={submit}>
         <fieldset disabled={!ready || busy}>
@@ -240,42 +276,67 @@ function CreateProject({ ready, busy, transact, onCreated }) {
           <div className="form-grid">
             <label>
               Funding goal · ETH
-              <input
-                name="target"
-                inputMode="decimal"
-                required
-                placeholder="0.01"
-              />
+              <input name="target" inputMode="decimal" required placeholder="0.01" />
             </label>
             <label>
               Funding deadline · your local time
               <input name="deadline" type="datetime-local" required />
             </label>
           </div>
-          <div className="form-grid">
-            <label>
-              Milestone 1 · 40% of funds
-              <textarea
-                name="firstGoal"
-                required
-                maxLength={2000}
-                rows={3}
-                placeholder="First deliverable backers will review"
-              />
-            </label>
-            <label>
-              Milestone 2 · remaining 60%
-              <textarea
-                name="secondGoal"
-                required
-                maxLength={2000}
-                rows={3}
-                placeholder="Final deliverable backers will review"
-              />
-            </label>
+
+          <div className="milestone-editor">
+            {rows.map((row, index) => (
+              <div className="milestone-row" key={index}>
+                <div className="milestone-row-head">
+                  <span className="milestone-number">0{index + 1}</span>
+                  <label className="milestone-pct">
+                    Release
+                    <span>
+                      <input
+                        value={row.pct}
+                        onChange={(e) => updateRow(index, "pct", e.target.value)}
+                        inputMode="numeric"
+                        required
+                        aria-label={`Milestone ${index + 1} percentage`}
+                      />
+                      %
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Remove milestone ${index + 1}`}
+                    onClick={() => removeRow(index)}
+                    disabled={!canRemove}
+                  >
+                    ×
+                  </button>
+                </div>
+                <label className="milestone-goal">
+                  Goal
+                  <textarea
+                    value={row.goal}
+                    onChange={(e) => updateRow(index, "goal", e.target.value)}
+                    maxLength={2000}
+                    rows={2}
+                    required
+                    placeholder="Deliverable backers will review"
+                  />
+                </label>
+              </div>
+            ))}
           </div>
+          <div className="milestone-editor-actions">
+            <button type="button" className="ghost" onClick={addRow} disabled={!canAdd}>
+              Add milestone
+            </button>
+            <span className={`pct-total ${pctTotal === 100 ? "ok" : "bad"}`}>
+              Total {pctTotal}%{pctTotal === 100 ? " · ready" : " · must equal 100"}
+            </span>
+          </div>
+
           <p className="form-note">
-            Target, deadline and the 40 / 60 split are permanent after
+            Target, deadline and the milestone split are permanent after
             creation. Gas is paid separately, and backers must approve each
             milestone before funds are released.
           </p>
@@ -299,7 +360,7 @@ function CreateProject({ ready, busy, transact, onCreated }) {
   );
 }
 
-function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) {
+export function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) {
   const {
     project: p,
     milestones,
@@ -335,29 +396,11 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
       setError(errorMessage(e));
     }
   }
-  async function evidence(event, index) {
-    event.preventDefault();
+  async function submitEvidenceTx(index, digest, text) {
     setError("");
-    try {
-      const fields = new FormData(event.currentTarget);
-      const text = fields.get("evidence").trim(),
-        url = fields.get("url").trim();
-      if (!safeUrl(url))
-        throw new Error("Use a complete HTTP or HTTPS GitHub / demo URL.");
-      if (
-        !text ||
-        new TextEncoder().encode(text).length > 4000 ||
-        new TextEncoder().encode(url).length > 1000
-      )
-        throw new Error(
-          "Evidence must be 1–4000 UTF-8 bytes and URL at most 1000 bytes.",
-        );
-      await transact(`Submit milestone ${index + 1}`, (c) =>
-        c.submitEvidence(id, index, text, url),
-      );
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+    await transact(`Submit milestone ${index + 1}`, (c) =>
+      c.submitEvidence(id, index, text, digest),
+    );
   }
   async function withdrawPayout(event) {
     event.preventDefault();
@@ -543,7 +586,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
 
       {p.status === 3n && (
         <p className="success-note">
-          ✓ Both milestones are complete. All funds have been released from escrow.
+          ✓ All milestones are complete. All funds have been released from escrow.
         </p>
       )}
 
@@ -552,11 +595,17 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
         <span>Evidence → Approval → Release</span>
       </div>
 
-      {milestones.map((m, index) => {
+      {(() => {
+        const releaseAmounts = stageAmounts(
+          p.totalRaised,
+          milestones.map((m) => Number(m.pct)),
+        );
+        return milestones.map((m, index) => {
         const isCurrentStage = BigInt(index) === p.currentMilestone;
         const current = p.status === 1n && isCurrentStage;
         const projected = p.status === 0n;
-        const stageBudget = budget(p.totalRaised, index);
+        const stageAmount = releaseAmounts[index] ?? 0n;
+        const displayAmount = m.withdrawn ? m.withdrawnAmount : stageAmount;
         const deadline =
           isCurrentStage && milestoneWindow?.deadline > 0n
             ? deadlineView(milestoneWindow.deadline, milestoneWindow.open, now)
@@ -593,7 +642,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
               <div>
                 <h4>
                   Milestone {index + 1}
-                  <span className="share">{index === 0 ? "40%" : "60%"}</span>
+                  <span className="share">{Number(m.pct)}%</span>
                 </h4>
                 <p>{m.goal}</p>
               </div>
@@ -608,7 +657,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
                 <b>
                   {projected && p.totalRaised === 0n
                     ? "—"
-                    : `${eth(stageBudget)} ETH`}
+                    : `${eth(displayAmount)} ETH`}
                 </b>
                 {projected && p.totalRaised > 0n && (
                   <> of {eth(p.totalRaised)} ETH raised</>
@@ -622,21 +671,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
             </div>
 
             {m.submitted && (
-              <div className="evidence">
-                <p className="eyebrow">Creator’s evidence</p>
-                <p>{m.evidence}</p>
-                {safeUrl(m.evidenceUrl) ? (
-                  <a
-                    href={safeUrl(m.evidenceUrl)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open GitHub / demo ↗
-                  </a>
-                ) : (
-                  <p className="muted">Unsupported link: {m.evidenceUrl}</p>
-                )}
-              </div>
+              <EvidenceView evidence={m.evidence} digest={m.evidenceCid} />
             )}
 
             <div className="approval-caption">
@@ -678,31 +713,14 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
 
             <div className="milestone-actions">
               {current && milestoneWindow?.open && !m.submitted && isCreator && (
-                <form style={{ width: "100%" }} onSubmit={(e) => evidence(e, index)}>
-                  <fieldset disabled={!ready || busy}>
-                    <label>
-                      What did you deliver?
-                      <textarea
-                        name="evidence"
-                        required
-                        maxLength={4000}
-                        rows={3}
-                        placeholder="Summarise the deliverable for your backers"
-                      />
-                    </label>
-                    <label>
-                      GitHub / demo URL
-                      <input
-                        name="url"
-                        type="url"
-                        required
-                        maxLength={1000}
-                        placeholder="https://github.com/…"
-                      />
-                    </label>
-                    <button className="primary">Submit evidence</button>
-                  </fieldset>
-                </form>
+                <div style={{ width: "100%" }}>
+                  <EvidenceForm
+                    index={index}
+                    ready={ready}
+                    busy={busy}
+                    onSubmit={submitEvidenceTx}
+                  />
+                </div>
               )}
               {current && milestoneWindow?.open && m.submitted && !m.approved && contribution > 0n && (
                 <button
@@ -722,7 +740,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
               {current && m.approved && !m.withdrawn && (
                 isCreator ? (
                   <>
-                    {stageBudget > 0n && (
+                    {stageAmount > 0n && (
                       <button
                         className="primary"
                         disabled={!ready || busy}
@@ -732,11 +750,11 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
                           )
                         }
                       >
-                        Release &amp; withdraw · {eth(stageBudget)} ETH
+                        Release &amp; withdraw · {eth(stageAmount)} ETH
                       </button>
                     )}
                     <button
-                      className={stageBudget > 0n ? "ghost" : "primary"}
+                      className={stageAmount > 0n ? "ghost" : "primary"}
                       disabled={!ready || busy}
                       onClick={() =>
                         transact(`Release milestone ${index + 1}`, (c) =>
@@ -744,7 +762,7 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
                         )
                       }
                     >
-                      {stageBudget === 0n ? "Release milestone · 0 ETH" : "Release to creator balance"}
+                      {stageAmount === 0n ? "Release milestone · 0 ETH" : "Release to creator balance"}
                     </button>
                     <p className="form-note tight">
                       Release advances the project and credits any payout to your balance.
@@ -783,7 +801,8 @@ function ProjectDetails({ data, account, ready, busy, now, transact, onClose }) 
             </div>
           </article>
         );
-      })}
+        });
+      })()}
 
       {!ready && (
         <p className="form-note">Connect MetaMask on Sepolia to take part.</p>
@@ -869,23 +888,25 @@ export default function App() {
       const [rows, details] = await Promise.all([
         Promise.all(
           ids.map(async (id) => {
-            const project = await contract.getProject(id, snapshot);
+            // The backer state call replaces separate contribution and per-milestone vote reads.
+            const [project, backerState] = await Promise.all([
+              contract.getProject(id, snapshot),
+              account
+                ? contract.getBackerState(id, account, snapshot)
+                : null,
+            ]);
             const row = { id, ...project.toObject() };
             if (!account) return row;
-            // Extra per-row data powers the "I backed" / "needs my approval"
-            // filters. Reads only, so no wallet prompt.
-            const stage = Number(project.currentMilestone);
-            const [contribution, approvedNow] = await Promise.all([
-              contract.contributions(id, account, snapshot),
-              contract.hasApproved(id, stage, account, snapshot),
-            ]);
+            const approvals = Array.from(backerState.approvals);
+            const stage = Number(row.currentMilestone);
             const extra = {
-              contribution,
-              approvedNow,
+              contribution: backerState.contribution,
+              approvedNow: approvals[stage] ?? false,
               submitted: false,
               approved: false,
+              reviewOpen: false,
             };
-            if (project.status === 1n && contribution > 0n && !approvedNow) {
+            if (Number(row.status) === 1 && extra.contribution > 0n && !extra.approvedNow) {
               const [milestone, window] = await Promise.all([
                 contract.getMilestone(id, stage, snapshot),
                 readMilestoneWindow(contract, id, snapshot),
@@ -902,46 +923,41 @@ export default function App() {
           : (async () => {
               const [
                 project,
-                first,
-                second,
-                contribution,
-                refunded,
-                a0,
-                a1,
+                backerState,
                 milestoneWindow,
                 expiredRefundAmount,
                 claimablePayout,
+                milestoneCount,
               ] = await Promise.all([
                 contract.getProject(selected, snapshot),
-                contract.getMilestone(selected, 0, snapshot),
-                contract.getMilestone(selected, 1, snapshot),
                 account
-                  ? contract.contributions(selected, account, snapshot)
-                  : 0n,
-                account
-                  ? contract.refunded(selected, account, snapshot)
-                  : false,
-                account
-                  ? contract.hasApproved(selected, 0, account, snapshot)
-                  : false,
-                account
-                  ? contract.hasApproved(selected, 1, account, snapshot)
-                  : false,
+                  ? contract.getBackerState(selected, account, snapshot)
+                  : null,
                 readMilestoneWindow(contract, selected, snapshot),
                 account
                   ? readExpiredRefundAmount(contract, selected, account, snapshot)
                   : 0n,
                 contract.claimablePayouts(selected, snapshot),
+                contract.getMilestoneCount(selected, snapshot),
               ]);
+              const stageCount = Number(milestoneCount);
+              const indices = Array.from({ length: stageCount }, (_, i) => i);
+              const milestoneRows = await Promise.all(
+                indices.map((i) => contract.getMilestone(selected, i, snapshot)),
+              );
+              const milestones = milestoneRows.map((m) => m.toObject());
+              const approvals = account
+                ? Array.from(backerState.approvals)
+                : milestones.map(() => false);
               return {
                 id: selected,
                 account,
                 blockTimestamp: block.timestamp,
                 project: project.toObject(),
-                milestones: [first.toObject(), second.toObject()],
-                contribution,
-                refunded,
-                approvals: [a0, a1],
+                milestones,
+                contribution: account ? backerState.contribution : 0n,
+                refunded: account ? backerState.hasRefunded : false,
+                approvals,
                 milestoneWindow,
                 expiredRefundAmount,
                 claimablePayout,
@@ -1208,11 +1224,12 @@ export default function App() {
             <div className="hero-grid">
               <div>
                 <p className="eyebrow">COMP7610 · Sepolia testnet</p>
-                <h1>Fund work in two approved milestones.</h1>
+                <h1>Fund work across custom milestones.</h1>
                 <p className="lede">
                   Backers pool test ETH into escrow. The creator delivers,
                   backers approve with the weight they contributed, and funds
-                  unlock 40% / 60% — no platform in the middle.
+                  unlock stage by stage at the chosen percentages — no platform
+                  in the middle.
                 </p>
                 <ContractInfo />
               </div>
@@ -1231,7 +1248,8 @@ export default function App() {
                   <div>
                     <strong>Creator submits evidence</strong>
                     <span className="body">
-                      A summary plus a GitHub or demo link for each milestone.
+                      Deliverables are packed into an IPFS CID and pinned before
+                      the digest is recorded on-chain.
                     </span>
                   </div>
                 </div>
@@ -1240,8 +1258,8 @@ export default function App() {
                   <div>
                     <strong>Backers approve, funds release</strong>
                     <span className="body">
-                      More than 50% of weight unlocks 40%, then the remaining
-                      60%.
+                      More than 50% of weight unlocks each stage at its
+                      percentage until the escrow is empty.
                     </span>
                   </div>
                 </div>
@@ -1452,9 +1470,9 @@ export default function App() {
                                   p.contribution > 0n ? "chip" : "muted-chip"
                                 }
                               >
-                                {p.contribution > 0n
-                                  ? `You backed ${eth(p.contribution)} ETH`
-                                  : "40% / 60% milestones"}
+                {p.contribution > 0n
+                  ? `You backed ${eth(p.contribution)} ETH`
+                  : "Custom milestone split"}
                               </span>
                               <span className="card-cta">View project ↗</span>
                             </div>

@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { ZeroAddress } from "ethers";
 import { compileFixtures, localChain, profiles } from "./helpers/local-chain.mjs";
 
-const evidence = (id, stage) => [id, stage, "Delivered for testing", "https://example.com/demo"];
+const EVIDENCE_CID = "0x" + "ab".repeat(32);
+const evidence = (id, stage) => [id, stage, "Delivered for testing", EVIDENCE_CID];
 const event = (result, name) => {
   const matches = result.events.filter((entry) => entry.name === name);
   assert.equal(matches.length, 1, `Expected one ${name} event`);
@@ -19,6 +20,34 @@ async function payout(h, id, stage, amount) {
 async function assertWindow(h, id, deadline, open) {
   const window = await h.read("getMilestoneWindow", [id]);
   assert.deepEqual(window.toArray(), [deadline, open]);
+}
+
+// Fund a project with one backer who holds the whole balance, then run every stage:
+// submit evidence, approve (single backer passes immediately) and withdraw. Returns
+// the expected per-stage amounts using the same floor/last-remainder rules as the contract.
+function expectedStageAmounts(total, pcts) {
+  const amounts = [];
+  let paid = 0n;
+  for (let i = 0; i < pcts.length; i++) {
+    const amount = i === pcts.length - 1
+      ? total - paid
+      : (total * BigInt(pcts[i])) / 100n;
+    amounts.push(amount);
+    paid += amount;
+  }
+  return amounts;
+}
+async function runAllStages(h, id, total, pcts) {
+  const expected = expectedStageAmounts(total, pcts);
+  for (let i = 0; i < pcts.length; i++) {
+    await h.send("A", "submitEvidence", evidence(id, i));
+    const approval = await h.send("B", "approveMilestone", [id, i]);
+    assert.equal(event(approval, "MilestoneApproved").milestone, BigInt(i));
+    const withdrawal = await h.send("A", "withdrawMilestone", [id, i]);
+    assert.equal(event(withdrawal, "FundsWithdrawn").amount, expected[i]);
+    assert.equal((await h.read("getMilestone", [id, i])).withdrawnAmount, expected[i]);
+  }
+  return expected;
 }
 
 for (const profile of profiles) {
@@ -81,6 +110,23 @@ for (const profile of profiles) {
     await assertWindow(h, id, 0n, false);
     await h.send("A", "withdrawMilestone", [id, 1], { revert: "Project not successful" });
     await h.send("B", "claimRefund", [id], { revert: "Project not failed" });
+  });
+
+  test(`${profile.name}: evidence requires a nonzero CID and stores the digest`, async () => {
+    const h = await localChain(artifacts);
+    const id = await h.create();
+    await h.send("B", "contribute", [id], { value: 100n });
+    await h.send(
+      "A",
+      "submitEvidence",
+      [id, 0, "Delivered", "0x" + "00".repeat(32)],
+      { revert: "Missing evidence CID" },
+    );
+    const result = await h.send("A", "submitEvidence", evidence(id, 0));
+    assert.equal(event(result, "EvidenceSubmitted").evidenceCid, EVIDENCE_CID);
+    const milestone = await h.read("getMilestone", [id, 0]);
+    assert.equal(milestone.evidenceCid, EVIDENCE_CID);
+    assert.equal(milestone.submitted, true);
   });
 
   test(`${profile.name}: contributions cap at the target and refund the excess; zero first payout preserves every wei`, async () => {
@@ -470,5 +516,92 @@ for (const profile of profiles) {
     const refund = await h.send("B", "claimExpiredRefund", [id]);
     assert.equal(event(refund, "RefundClaimed").amount, 1n);
     assert.equal((await h.read("getProject", [id])).status, 4n);
+  });
+
+  test(`${profile.name}: a single 100% milestone completes in one release`, async () => {
+    const h = await localChain(artifacts);
+    const id = await h.create({ goals: ["Only deliverable"], pcts: [100] });
+    assert.equal(await h.read("getMilestoneCount", [id]), 1n);
+    assert.equal((await h.read("getMilestone", [id, 0])).pct, 100n);
+    await h.send("B", "contribute", [id], { value: 100n });
+    const amounts = await runAllStages(h, id, 100n, [100]);
+    assert.deepEqual(amounts, [100n]);
+    const project = await h.read("getProject", [id]);
+    assert.equal(project.status, 3n);
+    assert.equal(project.currentMilestone, 1n);
+    assert.equal(project.escrowBalance, 0n);
+    assert.equal(await h.balance(), 0n);
+  });
+
+  test(`${profile.name}: four custom milestones release 10/30/30/30 in order`, async () => {
+    const h = await localChain(artifacts);
+    const pcts = [10, 30, 30, 30];
+    const goals = pcts.map((_, i) => `Stage ${i + 1}`);
+    const id = await h.create({ goals, pcts });
+    assert.equal(await h.read("getMilestoneCount", [id]), 4n);
+    await h.send("B", "contribute", [id], { value: 100n });
+    const amounts = await runAllStages(h, id, 100n, pcts);
+    assert.deepEqual(amounts, [10n, 30n, 30n, 30n]);
+    const project = await h.read("getProject", [id]);
+    assert.equal(project.status, 3n);
+    assert.equal(project.currentMilestone, 4n);
+    assert.equal(project.escrowBalance, 0n);
+    assert.equal(await h.balance(), 0n);
+    // After completion every further release is rejected by the status check.
+    await h.send("A", "withdrawMilestone", [id, 0], { revert: "Project not successful" });
+  });
+
+  test(`${profile.name}: rounding dust is absorbed by the last milestone`, async () => {
+    const h = await localChain(artifacts);
+    const pcts = [10, 30, 30, 30];
+    const id = await h.create({ target: 7n, goals: pcts.map((_, i) => `Stage ${i + 1}`), pcts });
+    await h.send("B", "contribute", [id], { value: 7n });
+    // floor(7*10/100)=0, floor(7*30/100)=2, floor(7*30/100)=2, last keeps 7-0-2-2=3.
+    const amounts = await runAllStages(h, id, 7n, pcts);
+    assert.deepEqual(amounts, [0n, 2n, 2n, 3n]);
+    assert.equal(amounts.reduce((sum, n) => sum + n, 0n), 7n);
+    assert.equal((await h.read("getProject", [id])).escrowBalance, 0n);
+  });
+
+  test(`${profile.name}: batch getters return the same data as individual reads`, async () => {
+    const h = await localChain(artifacts);
+    const pcts = [10, 30, 30, 30];
+    const goals = pcts.map((_, i) => `Stage ${i + 1}`);
+    const id = await h.create({ goals, pcts });
+    await h.send("B", "contribute", [id], { value: 100n });
+    await h.send("A", "submitEvidence", evidence(id, 0));
+    await h.send("B", "approveMilestone", [id, 0]);
+
+    assert.equal(await h.read("contractVersion"), 2n);
+
+    const project = await h.read("getProject", [id]);
+    assert.equal(project.totalRaised, 100n);
+    assert.equal(await h.read("getMilestoneCount", [id]), 4n);
+    assert.equal(await h.read("claimablePayouts", [id]), 0n);
+    assert.equal((await h.read("getMilestone", [id, 0])).pct, 10n);
+    assert.equal((await h.read("getMilestone", [id, 3])).pct, 30n);
+
+    const state = await h.read("getBackerState", [id, h.address("B")]);
+    assert.equal(state[0], 100n);
+    assert.equal(state[1], false);
+    assert.deepEqual(state[2].toArray(), [true, false, false, false]);
+  });
+
+  test(`${profile.name}: invalid milestone configurations revert without changing state`, async () => {
+    const h = await localChain(artifacts);
+    const base = ["Local test", "Continuous state test", 100n, h.now() + 100n];
+    const cases = [
+      { args: [...base, ["One"], [40, 60]], reason: "Milestone data mismatch" },
+      { args: [...base, [], []], reason: "Invalid milestone count" },
+      { args: [...base, Array(11).fill("Goal"), Array(11).fill(9)], reason: "Invalid milestone count" },
+      { args: [...base, ["One", "Two"], [0, 100]], reason: "Invalid percentage" },
+      { args: [...base, ["One", "Two"], [40, 101]], reason: "Invalid percentage" },
+      { args: [...base, ["One", "Two"], [40, 50]], reason: "Percentages must sum to 100" },
+    ];
+    for (const { args, reason } of cases) {
+      await h.send("A", "createProject", args, { revert: reason });
+    }
+    // No project was created by any rejected call.
+    assert.equal(await h.read("projectCount"), 0n);
   });
 }

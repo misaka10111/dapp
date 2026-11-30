@@ -4,7 +4,8 @@ import {
   deadlineView,
   expiryRefundState,
   remainingText,
-  budget,
+  stageAmounts,
+  stageBudget,
   errorMessage,
   eth,
   matchesFilter,
@@ -117,30 +118,53 @@ describe("percent", () => {
   });
 });
 
-describe("budget", () => {
-  test("splits 40/60 for a clean total", () => {
-    assert.equal(budget(100n, 0), 40n);
-    assert.equal(budget(100n, 1), 60n);
+describe("stageBudget", () => {
+  test("takes the rounded percentage of a total", () => {
+    assert.equal(stageBudget(100n, 40), 40n);
+    assert.equal(stageBudget(100n, 60), 60n);
+    assert.equal(stageBudget(100n, 10), 10n);
+    assert.equal(stageBudget(100n, 100), 100n);
   });
 
-  test("keeps the remainder in stage two when 40% does not divide evenly", () => {
-    assert.equal(budget(7n, 0), 2n);
-    assert.equal(budget(7n, 1), 5n);
+  test("rounds down when the percentage does not divide evenly", () => {
+    assert.equal(stageBudget(7n, 10), 0n);
+    assert.equal(stageBudget(7n, 30), 2n);
   });
 
-  test("never loses or invents a wei", () => {
+  test("a zero percentage rounds to zero and never invents a wei", () => {
     for (const total of [1n, 2n, 3n, 7n, 99n, 100n, 12345n, 10n ** 18n + 1n]) {
-      assert.equal(
-        budget(total, 0) + budget(total, 1),
-        total,
-        `budget split must add up for ${total}`,
-      );
+      assert.equal(stageBudget(total, 0), 0n);
+      assert.equal(stageBudget(total, 100), total);
     }
   });
+});
 
-  test("handles the smallest possible escrow", () => {
-    assert.equal(budget(1n, 0), 0n);
-    assert.equal(budget(1n, 1), 1n);
+describe("stageAmounts", () => {
+  test("keeps a single milestone equal to the whole total", () => {
+    assert.deepEqual(stageAmounts(100n, [100]), [100n]);
+    assert.deepEqual(stageAmounts(7n, [100]), [7n]);
+  });
+
+  test("gives every non-final stage its rounded share", () => {
+    assert.deepEqual(stageAmounts(100n, [10, 30, 30, 30]), [10n, 30n, 30n, 30n]);
+    assert.deepEqual(stageAmounts(100n, [40, 60]), [40n, 60n]);
+  });
+
+  test("pays rounding dust to the last milestone so no wei is stranded", () => {
+    assert.deepEqual(stageAmounts(7n, [10, 30, 30, 30]), [0n, 2n, 2n, 3n]);
+    assert.deepEqual(stageAmounts(1n, [50, 50]), [0n, 1n]);
+    assert.deepEqual(stageAmounts(99n, [33, 33, 34]), [32n, 32n, 35n]);
+  });
+
+  test("always sums to the configured total", () => {
+    for (const total of [1n, 3n, 7n, 99n, 12345n, 10n ** 18n + 1n]) {
+      const amounts = stageAmounts(total, [10, 20, 30, 40]);
+      assert.equal(
+        amounts.reduce((sum, amount) => sum + amount, 0n),
+        total,
+        `stage amounts must sum for ${total}`,
+      );
+    }
   });
 });
 
